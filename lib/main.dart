@@ -1005,7 +1005,7 @@ class RivalPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(centro + 43, size.height * 0.50),
         12,
-        puño,
+        puno,
       );
     }
   }
