@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -42,7 +41,6 @@ enum EstadoPosicion { rojo, amarillo, verde }
 class Movimiento {
   final String nombre;
   final String voz;
-
   const Movimiento(this.nombre, this.voz);
 }
 
@@ -65,6 +63,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   bool _rivalAtacando = false;
   bool _rivalImpactando = false;
   bool _knockout = false;
+  bool _vozLista = false;
 
   String _mensaje = 'Preparando cámara...';
   String _movimientoActual = 'Ubicate frente a la cámara';
@@ -73,23 +72,27 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   int _aciertos = 0;
   int _intentos = 0;
   int _golpesRecibidos = 0;
-
+  int _defensas = 0;
   static const int _maximoGolpes = 3;
 
   EstadoPosicion _estado = EstadoPosicion.rojo;
   DateTime? _inicioVerde;
   DateTime? _ultimoMovimiento;
-
+  DateTime? _ultimoCuadroPose;
   Pose? _ultimaPose;
+  Pose? _poseAnterior;
 
   int _anchoImagen = 1;
   int _altoImagen = 1;
   int _indiceMovimiento = 0;
+  int _framesSinPose = 0;
 
   Timer? _temporizadorReintento;
   Timer? _temporizadorAtaque;
   Timer? _temporizadorImpacto;
   Timer? _temporizadorAnimacion;
+
+  final math.Random _azar = math.Random();
 
   final List<Movimiento> _movimientos = const [
     Movimiento('JAB', 'Jab'),
@@ -98,20 +101,17 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
     Movimiento('UPPERCUT', 'Uppercut'),
     Movimiento('GUARDIA', 'Guardia'),
     Movimiento('ESQUIVA', 'Esquiva'),
-    Movimiento('AGÁCHATE', 'A-gá-cha-te'),
+    Movimiento('AGÁCHATE', 'Agáchate'),
+    Movimiento('DESPLAZAMIENTO', 'Desplazate lateralmente'),
   ];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-
     _detector = PoseDetector(
-      options: PoseDetectorOptions(
-        mode: PoseDetectionMode.stream,
-      ),
+      options: PoseDetectorOptions(mode: PoseDetectionMode.stream),
     );
-
     _configurarVoz();
     _iniciarCamara();
   }
@@ -119,13 +119,17 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   Future<void> _configurarVoz() async {
     try {
       await _tts.setLanguage('es-ES');
-      await _tts.setSpeechRate(0.36);
+      await _tts.setSpeechRate(0.40);
       await _tts.setPitch(1.0);
       await _tts.awaitSpeakCompletion(true);
-    } catch (_) {}
+      _vozLista = true;
+    } catch (_) {
+      _vozLista = false;
+    }
   }
 
   Future<void> _hablar(String texto) async {
+    if (!_vozLista) return;
     try {
       await _tts.stop();
       await _tts.speak(texto);
@@ -133,21 +137,15 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   }
 
   Future<void> _iniciarCamara() async {
+    if (_camera != null || !mounted) return;
     try {
       final camaras = await availableCameras();
+      if (camaras.isEmpty) throw Exception('No se encontró cámara');
 
-      if (camaras.isEmpty) {
-        throw Exception('No se encontró cámara');
-      }
-
-      CameraDescription elegida = camaras.first;
-
-      for (final camara in camaras) {
-        if (camara.lensDirection == CameraLensDirection.front) {
-          elegida = camara;
-          break;
-        }
-      }
+      final elegida = camaras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => camaras.first,
+      );
 
       final controller = CameraController(
         elegida,
@@ -155,32 +153,26 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
-
       await controller.initialize();
 
       if (!mounted) {
         await controller.dispose();
         return;
       }
-
       _camera = controller;
-
       await controller.startImageStream(_analizarImagen);
 
       if (!mounted) return;
-
       setState(() {
         _iniciando = false;
         _mensaje = 'Ubicate dentro del marco';
       });
-
-      await _hablar('Ubicate frente a la cámara');
-    } catch (_) {
+      _hablar('Ubicate frente a la cámara. Mostrá tu cabeza y torso');
+    } catch (e) {
       if (!mounted) return;
-
       setState(() {
         _iniciando = false;
-        _mensaje = 'No se pudo iniciar la cámara';
+        _mensaje = 'No se pudo iniciar la cámara. Revisá permisos.';
       });
     }
   }
@@ -188,67 +180,54 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   Uint8List _convertirANv21(CameraImage image) {
     final width = image.width;
     final height = image.height;
-
     final salida = Uint8List(width * height + (width * height ~/ 2));
-
     final yPlane = image.planes[0];
     final uPlane = image.planes[1];
     final vPlane = image.planes[2];
+    var destino = 0;
 
-    int destino = 0;
-
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        final pixel = y * yPlane.bytesPerRow +
-            x * (yPlane.bytesPerPixel ?? 1);
-
+    // Copia Y teniendo en cuenta el row stride real del dispositivo.
+    for (var y = 0; y < height; y++) {
+      final fila = y * yPlane.bytesPerRow;
+      for (var x = 0; x < width; x++) {
+        final pixel = fila + x * (yPlane.bytesPerPixel ?? 1);
         salida[destino++] = yPlane.bytes[pixel];
       }
     }
 
-    for (int y = 0; y < height ~/ 2; y++) {
-      for (int x = 0; x < width ~/ 2; x++) {
-        final pixelU = y * uPlane.bytesPerRow +
+    // NV21 requiere V y luego U, intercalados.
+    final chromaWidth = width ~/ 2;
+    final chromaHeight = height ~/ 2;
+    for (var y = 0; y < chromaHeight; y++) {
+      for (var x = 0; x < chromaWidth; x++) {
+        final uIndex = y * uPlane.bytesPerRow +
             x * (uPlane.bytesPerPixel ?? 1);
-
-        final pixelV = y * vPlane.bytesPerRow +
+        final vIndex = y * vPlane.bytesPerRow +
             x * (vPlane.bytesPerPixel ?? 1);
-
-        salida[destino++] = vPlane.bytes[pixelV];
-        salida[destino++] = uPlane.bytes[pixelU];
+        salida[destino++] = vPlane.bytes[vIndex];
+        salida[destino++] = uPlane.bytes[uIndex];
       }
     }
-
     return salida;
   }
 
   Future<void> _analizarImagen(CameraImage image) async {
     if (_procesando || !mounted || _camera == null) return;
-
     _procesando = true;
-
     try {
       final rotacion = InputImageRotationValue.fromRawValue(
             _camera!.description.sensorOrientation,
           ) ??
           InputImageRotation.rotation0deg;
-
-      final gira =
-          rotacion == InputImageRotation.rotation90deg ||
+      final gira = rotacion == InputImageRotation.rotation90deg ||
           rotacion == InputImageRotation.rotation270deg;
-
       _anchoImagen = gira ? image.height : image.width;
       _altoImagen = gira ? image.width : image.height;
 
-      final bytes = _convertirANv21(image);
-
       final input = InputImage.fromBytes(
-        bytes: bytes,
+        bytes: _convertirANv21(image),
         metadata: InputImageMetadata(
-          size: Size(
-            image.width.toDouble(),
-            image.height.toDouble(),
-          ),
+          size: Size(image.width.toDouble(), image.height.toDouble()),
           rotation: rotacion,
           format: InputImageFormat.nv21,
           bytesPerRow: image.width,
@@ -256,507 +235,453 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       );
 
       final poses = await _detector.processImage(input);
-
       if (!mounted) return;
 
       if (poses.isNotEmpty) {
         final pose = poses.first;
+        _poseAnterior = _ultimaPose;
         _ultimaPose = pose;
-
+        _ultimoCuadroPose = DateTime.now();
+        _framesSinPose = 0;
         _actualizarPosicion(pose);
-
-        if (_entrenando && !_knockout) {
-          _detectarMovimiento(pose);
-        }
+        if (_entrenando && !_knockout) _detectarMovimiento(pose);
       } else {
-        _ultimaPose = null;
-        _actualizarEstado(EstadoPosicion.rojo);
+        _framesSinPose++;
+        if (_framesSinPose >= 4) {
+          _ultimaPose = null;
+          _actualizarEstado(EstadoPosicion.rojo);
+        }
       }
-
       if (mounted) setState(() {});
     } catch (_) {
-      // Se ignora el cuadro defectuoso y se continúa.
+      // Los cuadros inválidos se descartan para no interrumpir la cámara.
     } finally {
       _procesando = false;
     }
   }
 
-  PoseLandmark? _punto(Pose pose, PoseLandmarkType tipo) {
-    return pose.landmarks[tipo];
+  PoseLandmark? _punto(Pose pose, PoseLandmarkType tipo) =>
+      pose.landmarks[tipo];  double _distancia(Offset a, Offset b) {
+    final dx = a.dx - b.dx;
+    final dy = a.dy - b.dy;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  double _distanciaMuñeca(Pose pose, PoseLandmarkType muñeca) {
+    final punto = _punto(pose, muñeca);
+    final cadera = _punto(pose, PoseLandmarkType.leftHip);
+    final hombro = _punto(pose, PoseLandmarkType.leftShoulder);
+    if (punto == null || cadera == null || hombro == null) return 0;
+    final escala = _distancia(cadera.position, hombro.position);
+    if (escala < 1) return 0;
+    return _distancia(punto.position, hombro.position) / escala;
+  }
+
+  bool _landmarksValidos(Pose pose) {
+    final requeridos = [
+      PoseLandmarkType.leftShoulder,
+      PoseLandmarkType.rightShoulder,
+      PoseLandmarkType.leftHip,
+      PoseLandmarkType.rightHip,
+      PoseLandmarkType.leftWrist,
+      PoseLandmarkType.rightWrist,
+      PoseLandmarkType.leftElbow,
+      PoseLandmarkType.rightElbow,
+    ];
+
+    for (final tipo in requeridos) {
+      final punto = pose.landmarks[tipo];
+      if (punto == null || punto.likelihood < 0.35) return false;
+    }
+    return true;
   }
 
   void _actualizarPosicion(Pose pose) {
-    final nariz = _punto(pose, PoseLandmarkType.nose);
-    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
-    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
-    final caderaI = _punto(pose, PoseLandmarkType.leftHip);
-    final caderaD = _punto(pose, PoseLandmarkType.rightHip);
-
-    if (nariz == null ||
-        hombroI == null ||
-        hombroD == null ||
-        caderaI == null ||
-        caderaD == null) {
-      _actualizarEstado(EstadoPosicion.rojo);
+    if (!_landmarksValidos(pose)) {
+      _actualizarEstado(EstadoPosicion.amarillo);
       return;
     }
 
-    final puntos = [
-      nariz.position,
-      hombroI.position,
-      hombroD.position,
-      caderaI.position,
-      caderaD.position,
-    ];
+    final nariz = _punto(pose, PoseLandmarkType.nose);
+    final hombroIzq = _punto(pose, PoseLandmarkType.leftShoulder);
+    final hombroDer = _punto(pose, PoseLandmarkType.rightShoulder);
+    final caderaIzq = _punto(pose, PoseLandmarkType.leftHip);
+    final caderaDer = _punto(pose, PoseLandmarkType.rightHip);
 
-    final margenX = _anchoImagen * 0.07;
-    final margenY = _altoImagen * 0.04;
-
-    final dentro = puntos.every((p) =>
-        p.dx > margenX &&
-        p.dx < _anchoImagen - margenX &&
-        p.dy > margenY &&
-        p.dy < _altoImagen - margenY);
-
-    final anchoHombros = (hombroI.x - hombroD.x).abs();
-    final alturaCaderas = (caderaI.y + caderaD.y) / 2;
-
-    final proporcionCorrecta =
-        anchoHombros > _anchoImagen * 0.16 &&
-        anchoHombros < _anchoImagen * 0.75 &&
-        nariz.y < _altoImagen * 0.48 &&
-        alturaCaderas > _altoImagen * 0.42;
-
-    if (dentro && proporcionCorrecta) {
-      _actualizarEstado(EstadoPosicion.verde);
-    } else if (puntos.any((p) =>
-        p.dx > 0 &&
-        p.dx < _anchoImagen &&
-        p.dy > 0 &&
-        p.dy < _altoImagen)) {
+    if (hombroIzq == null ||
+        hombroDer == null ||
+        caderaIzq == null ||
+        caderaDer == null) {
       _actualizarEstado(EstadoPosicion.amarillo);
+      return;
+    }
+
+    final centroHombros = Offset(
+      (hombroIzq.x + hombroDer.x) / 2,
+      (hombroIzq.y + hombroDer.y) / 2,
+    );
+    final centroCadera = Offset(
+      (caderaIzq.x + caderaDer.x) / 2,
+      (caderaIzq.y + caderaDer.y) / 2,
+    );
+
+    final anchoHombros = _distancia(
+      hombroIzq.position,
+      hombroDer.position,
+    );
+    final altoTorso = _distancia(centroHombros, centroCadera);
+
+    if (anchoHombros < 35 || altoTorso < 45) {
+      _actualizarEstado(EstadoPosicion.amarillo);
+      return;
+    }
+
+    final centroX = centroHombros.dx;
+    final margenX = _anchoImagen * 0.20;
+    final dentroHorizontal = centroX > margenX &&
+        centroX < _anchoImagen - margenX;
+
+    final cabezaVisible = nariz == null ||
+        (nariz.y > 0 && nariz.y < _altoImagen * 0.40);
+
+    final cuerpoVisible = centroCadera.y < _altoImagen * 0.92;
+
+    if (dentroHorizontal && cabezaVisible && cuerpoVisible) {
+      _actualizarEstado(EstadoPosicion.verde);
     } else {
-      _actualizarEstado(EstadoPosicion.rojo);
+      _actualizarEstado(EstadoPosicion.amarillo);
     }
   }
 
   void _actualizarEstado(EstadoPosicion nuevo) {
-    if (_estado != nuevo) {
-      _estado = nuevo;
-      _inicioVerde =
-          nuevo == EstadoPosicion.verde ? DateTime.now() : null;
+    if (_estado == nuevo) return;
+    _estado = nuevo;
 
-      if (mounted) setState(() {});
-    }
-
-    if (!_entrenando && !_knockout && nuevo == EstadoPosicion.verde) {
-      _inicioVerde ??= DateTime.now();
-
-      final segundos =
-          DateTime.now().difference(_inicioVerde!).inSeconds;
-
-      if (segundos >= 3) {
-        _comenzarEntrenamiento();
+    if (nuevo != EstadoPosicion.verde) {
+      _inicioVerde = null;
+      if (!_entrenando) {
+        _mensaje = nuevo == EstadoPosicion.rojo
+            ? 'No te detecto. Mostrate a la cámara'
+            : 'Acomodate dentro del marco';
       }
+    } else if (!_entrenando) {
+      _inicioVerde = DateTime.now();
+      _mensaje = '¡Perfecto! Mantené la posición';
+      _temporizadorReintento?.cancel();
+      _temporizadorReintento = Timer(
+        const Duration(seconds: 3),
+        _comprobarInicio,
+      );
+    }
+  }
+
+  void _comprobarInicio() {
+    if (!mounted || _entrenando || _estado != EstadoPosicion.verde) return;
+    if (_inicioVerde == null) return;
+    final tiempo = DateTime.now().difference(_inicioVerde!);
+    if (tiempo.inSeconds >= 3) {
+      _comenzarEntrenamiento();
     }
   }
 
   Future<void> _comenzarEntrenamiento() async {
-    if (_entrenando || _knockout || !mounted) return;
-
+    if (_entrenando || !mounted) return;
     setState(() {
       _entrenando = true;
-      _mensaje = '¡Entrenamiento iniciado!';
+      _knockout = false;
+      _puntos = 0;
+      _aciertos = 0;
+      _intentos = 0;
       _golpesRecibidos = 0;
+      _defensas = 0;
+      _indiceMovimiento = _azar.nextInt(_movimientos.length);
+      _movimientoActual = _movimientos[_indiceMovimiento].nombre;
+      _mensaje = '¡Comienza el entrenamiento!';
     });
-
-    await _hablar('¡Comenzamos! Preparado. Mantené la guardia');
-
-    if (!mounted || !_entrenando) return;
-
-    _nuevoMovimiento();
-    _programarAtaquesRival();
+    await _hablar('Comienza el entrenamiento. ${_movimientos[_indiceMovimiento].voz}');
+    _programarAtaqueRival();
   }
 
-  void _nuevoMovimiento() {
-    if (!_entrenando || _knockout || !mounted) return;
-
-    _temporizadorReintento?.cancel();
-
-    _indiceMovimiento =
-        math.Random().nextInt(_movimientos.length);
-
-    final movimiento = _movimientos[_indiceMovimiento];
-
-    setState(() {
-      _movimientoActual = movimiento.nombre;
-      _mensaje = 'MANTENÉ LA GUARDIA';
-      _intentos++;
-    });
-
-    _hablar(movimiento.voz);
-
-    _temporizadorReintento = Timer(
-      const Duration(seconds: 7),
-      _repetirMovimiento,
-    );
-  }
-
-  void _repetirMovimiento() {
-    if (!_entrenando || _knockout || !mounted) return;
-
-    setState(() {
-      _mensaje = 'REPETIR MOVIMIENTO';
-    });
-
-    _hablar('Repetir movimiento');
-
-    _temporizadorReintento = Timer(
-      const Duration(seconds: 4),
-      _repetirMovimiento,
-    );
-  }
-
-  bool _manosCercaDeCara(Pose pose) {
-    final nariz = _punto(pose, PoseLandmarkType.nose);
-    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
-    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
-    final munecaI = _punto(pose, PoseLandmarkType.leftWrist);
-    final munecaD = _punto(pose, PoseLandmarkType.rightWrist);
-
-    if (nariz == null ||
-        hombroI == null ||
-        hombroD == null ||
-        munecaI == null ||
-        munecaD == null) {
-      return false;
+  void _siguienteMovimiento() {
+    if (!mounted || !_entrenando || _knockout) return;
+    var nuevo = _azar.nextInt(_movimientos.length);
+    if (_movimientos.length > 1 && nuevo == _indiceMovimiento) {
+      nuevo = (nuevo + 1) % _movimientos.length;
     }
-
-    final distanciaI =
-        (munecaI.position - nariz.position).distance;
-    final distanciaD =
-        (munecaD.position - nariz.position).distance;
-
-    final limite = _altoImagen * 0.32;
-
-    final manoIArriba =
-        munecaI.y < hombroI.y + _altoImagen * 0.08;
-    final manoDArriba =
-        munecaD.y < hombroD.y + _altoImagen * 0.08;
-
-    return distanciaI < limite &&
-        distanciaD < limite &&
-        manoIArriba &&
-        manoDArriba;
-  }
-
-  bool _guardiaParaGolpear(Pose pose) {
-    final nariz = _punto(pose, PoseLandmarkType.nose);
-    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
-    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
-    final munecaI = _punto(pose, PoseLandmarkType.leftWrist);
-    final munecaD = _punto(pose, PoseLandmarkType.rightWrist);
-
-    if (nariz == null ||
-        hombroI == null ||
-        hombroD == null ||
-        munecaI == null ||
-        munecaD == null) {
-      return false;
-    }
-
-    final distanciaI =
-        (munecaI.position - nariz.position).distance;
-    final distanciaD =
-        (munecaD.position - nariz.position).distance;
-
-    final unaManoProtege =
-        distanciaI < _altoImagen * 0.32 ||
-        distanciaD < _altoImagen * 0.32;
-
-    final ambasArriba =
-        munecaI.y < hombroI.y + _altoImagen * 0.16 &&
-        munecaD.y < hombroD.y + _altoImagen * 0.16;
-
-    return unaManoProtege && ambasArriba;
+    _indiceMovimiento = nuevo;
+    _movimientoActual = _movimientos[nuevo].nombre;
+    _mensaje = '¡Bien! Prepará el próximo movimiento';
+    _hablar(_movimientos[nuevo].voz);
   }
 
   void _detectarMovimiento(Pose pose) {
-    if (_knockout || !_entrenando) return;
+    if (!_landmarksValidos(pose)) return;
+    final anterior = _poseAnterior;
+    if (anterior == null) return;
 
-    final nariz = _punto(pose, PoseLandmarkType.nose);
-    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
-    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
-    final codoI = _punto(pose, PoseLandmarkType.leftElbow);
-    final codoD = _punto(pose, PoseLandmarkType.rightElbow);
-    final munecaI = _punto(pose, PoseLandmarkType.leftWrist);
-    final munecaD = _punto(pose, PoseLandmarkType.rightWrist);
-
-    if (nariz == null ||
-        hombroI == null ||
-        hombroD == null ||
-        munecaI == null ||
-        munecaD == null) {
+    final ahora = DateTime.now();
+    if (_ultimoMovimiento != null &&
+        ahora.difference(_ultimoMovimiento!).inMilliseconds < 550) {
       return;
     }
 
-    final movimiento = _movimientos[_indiceMovimiento].nombre;
+    final muñecaIzq = _punto(pose, PoseLandmarkType.leftWrist);
+    final muñecaDer = _punto(pose, PoseLandmarkType.rightWrist);
+    final muñecaIzqAntes = _punto(anterior, PoseLandmarkType.leftWrist);
+    final muñecaDerAntes = _punto(anterior, PoseLandmarkType.rightWrist);
+    final hombroIzq = _punto(pose, PoseLandmarkType.leftShoulder);
+    final hombroDer = _punto(pose, PoseLandmarkType.rightShoulder);
+    final nariz = _punto(pose, PoseLandmarkType.nose);
+    final caderaIzq = _punto(pose, PoseLandmarkType.leftHip);
+    final caderaDer = _punto(pose, PoseLandmarkType.rightHip);
 
-    final guardiaCompleta = _manosCercaDeCara(pose);
-    final guardiaDeGolpe = _guardiaParaGolpear(pose);
+    if (muñecaIzq == null ||
+        muñecaDer == null ||
+        muñecaIzqAntes == null ||
+        muñecaDerAntes == null ||
+        hombroIzq == null ||
+        hombroDer == null ||
+        nariz == null ||
+        caderaIzq == null ||
+        caderaDer == null) {
+      return;
+    }
 
-    final centroHombros = (hombroI.y + hombroD.y) / 2;
+    final escala = _distancia(
+      hombroIzq.position,
+      hombroDer.position,
+    );
+    if (escala < 20) return;
 
-    final distanciaManoI =
-        (munecaI.position - hombroI.position).distance;
-    final distanciaManoD =
-        (munecaD.position - hombroD.position).distance;
+    final movIzq = _distancia(
+      muñecaIzq.position,
+      muñecaIzqAntes.position,
+    );
+    final movDer = _distancia(
+      muñecaDer.position,
+      muñecaDerAntes.position,
+    );
 
-    final golpeExtendido =
-        distanciaManoI > _anchoImagen * 0.19 ||
-        distanciaManoD > _anchoImagen * 0.19;
+    final guardia =
+        _distancia(muñecaIzq.position, nariz.position) < escala * 0.75 &&
+        _distancia(muñecaDer.position, nariz.position) < escala * 0.75;
 
-    final cabezaBaja =
-        nariz.y > centroHombros + _altoImagen * 0.10;
+    final jab = movIzq > escala * 0.30 &&
+        muñecaIzq.x < hombroIzq.x - escala * 0.20;
+    final cross = movDer > escala * 0.30 &&
+        muñecaDer.x > hombroDer.x + escala * 0.20;
 
-    final manoArriba =
-        munecaI.y < hombroI.y - _altoImagen * 0.10 ||
-        munecaD.y < hombroD.y - _altoImagen * 0.10;
+    final gancho = (movIzq > escala * 0.25 &&
+            muñecaIzq.y < hombroIzq.y + escala * 0.40) ||
+        (movDer > escala * 0.25 &&
+            muñecaDer.y < hombroDer.y + escala * 0.40);
 
-    bool detectado = false;
+    final uppercut = (movIzq > escala * 0.25 &&
+            muñecaIzq.y < muñecaIzqAntes.y - escala * 0.20) ||
+        (movDer > escala * 0.25 &&
+            muñecaDer.y < muñecaDerAntes.y - escala * 0.20);
 
-    switch (movimiento) {
+    final caderaCentroAntes = _punto(anterior, PoseLandmarkType.leftHip);
+    final caderaCentroDerAntes = _punto(anterior, PoseLandmarkType.rightHip);
+    final bajada = caderaCentroAntes != null &&
+        caderaCentroDerAntes != null &&
+        ((caderaIzq.y + caderaDer.y) / 2) >
+            ((caderaCentroAntes.y + caderaCentroDerAntes.y) / 2) +
+                escala * 0.12;
+
+    final esquiva = movIzq > escala * 0.15 &&
+        movDer > escala * 0.15 &&
+        (muñecaIzq.y < muñecaIzqAntes.y ||
+            muñecaDer.y < muñecaDerAntes.y);
+
+    final desplazamiento = (muñecaIzq.x - muñecaIzqAntes.x).abs() >
+            escala * 0.20 ||
+        (muñecaDer.x - muñecaDerAntes.x).abs() > escala * 0.20;
+
+    bool correcto = false;
+    switch (_movimientos[_indiceMovimiento].nombre) {
       case 'JAB':
+        correcto = jab;
+        break;
       case 'CROSS':
-        detectado = guardiaDeGolpe && golpeExtendido;
+        correcto = cross;
         break;
-
       case 'GANCHO':
-        detectado = guardiaDeGolpe &&
-            golpeExtendido &&
-            (codoI != null || codoD != null);
+        correcto = gancho;
         break;
-
       case 'UPPERCUT':
-        detectado = guardiaDeGolpe && manoArriba;
+        correcto = uppercut;
         break;
-
       case 'GUARDIA':
-        detectado = guardiaCompleta;
+        correcto = guardia;
         break;
-
       case 'ESQUIVA':
-        detectado = guardiaCompleta && cabezaBaja;
+        correcto = esquiva;
         break;
-
       case 'AGÁCHATE':
-        detectado = guardiaCompleta && cabezaBaja;
+        correcto = bajada;
+        break;
+      case 'DESPLAZAMIENTO':
+        correcto = desplazamiento;
         break;
     }
 
-    if (detectado) {
-      final ahora = DateTime.now();
-
-      if (_ultimoMovimiento == null ||
-          ahora.difference(_ultimoMovimiento!).inMilliseconds > 1100) {
-        _ultimoMovimiento = ahora;
-        _movimientoCorrecto();
-      }
+    if (correcto) {
+      _registrarAcierto();
+    } else if (jab || cross || gancho || uppercut || guardia ||
+        esquiva || bajada || desplazamiento) {
+      _registrarIntento();
     }
-  }
-
-  void _movimientoCorrecto() {
+  }  void _registrarAcierto() {
     if (!mounted || !_entrenando || _knockout) return;
-
-    _temporizadorReintento?.cancel();
-
+    _ultimoMovimiento = DateTime.now();
     setState(() {
       _puntos += 10;
       _aciertos++;
-      _mensaje = '+10 PUNTOS';
+      _mensaje = '¡Movimiento correcto! +10 puntos';
+      _rivalImpactando = true;
     });
-
-    _hablar('Muy bien');
-
-    _temporizadorReintento = Timer(
-      const Duration(milliseconds: 1100),
-      () {
-        if (mounted && _entrenando && !_knockout) {
-          _nuevoMovimiento();
-        }
-      },
-    );
-  }
-
-  void _programarAtaquesRival() {
-    _temporizadorAtaque?.cancel();
-
-    _temporizadorAtaque = Timer.periodic(
-      const Duration(seconds: 7),
-      (_) => _iniciarAtaqueRival(),
-    );
-  }
-
-  void _iniciarAtaqueRival() {
-    if (!mounted ||
-        !_entrenando ||
-        _knockout ||
-        _rivalAtacando) {
-      return;
-    }
-
-    setState(() {
-      _rivalAtacando = true;
-      _rivalImpactando = false;
-      _mensaje = '¡CUIDÁ TU GUARDIA!';
-    });
-
     _temporizadorImpacto?.cancel();
+    _temporizadorImpacto = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      setState(() {
+        _rivalImpactando = false;
+      });
+    });
+    _hablar('¡Bien hecho!');
+    _siguienteMovimiento();
+  }
 
-    _temporizadorImpacto = Timer(
-      const Duration(milliseconds: 1000),
-      _resolverAtaqueRival,
+  void _registrarIntento() {
+    if (!mounted || !_entrenando || _knockout) return;
+    _ultimoMovimiento = DateTime.now();
+    setState(() {
+      _intentos++;
+      _mensaje = 'Seguí intentando. ¡Vos podés!';
+    });
+  }
+
+  void _programarAtaqueRival() {
+    _temporizadorAtaque?.cancel();
+    if (!_entrenando || _knockout) return;
+
+    _temporizadorAtaque = Timer(
+      Duration(seconds: 3 + _azar.nextInt(4)),
+      () {
+        if (!mounted || !_entrenando || _knockout) return;
+        setState(() {
+          _rivalAtacando = true;
+          _mensaje = '¡Defendete! ¡Guardia o esquiva!';
+        });
+        _hablar('¡Defendete!');
+        _temporizadorImpacto?.cancel();
+        _temporizadorImpacto = Timer(
+          const Duration(milliseconds: 1400),
+          _resolverAtaqueRival,
+        );
+      },
     );
   }
 
   void _resolverAtaqueRival() {
     if (!mounted || !_entrenando || _knockout) return;
-
     final pose = _ultimaPose;
-    final bloqueo =
-        pose != null && _manosCercaDeCara(pose);
+    bool defendido = false;
+
+    if (pose != null && _landmarksValidos(pose)) {
+      final nariz = _punto(pose, PoseLandmarkType.nose);
+      final muñecaIzq = _punto(pose, PoseLandmarkType.leftWrist);
+      final muñecaDer = _punto(pose, PoseLandmarkType.rightWrist);
+      final hombroIzq = _punto(pose, PoseLandmarkType.leftShoulder);
+      final hombroDer = _punto(pose, PoseLandmarkType.rightShoulder);
+
+      if (nariz != null &&
+          muñecaIzq != null &&
+          muñecaDer != null &&
+          hombroIzq != null &&
+          hombroDer != null) {
+        final escala = _distancia(
+          hombroIzq.position,
+          hombroDer.position,
+        );
+        defendido = _distancia(muñecaIzq.position, nariz.position) <
+                escala * 0.75 &&
+            _distancia(muñecaDer.position, nariz.position) <
+                escala * 0.75;
+      }
+    }
 
     setState(() {
-      _rivalImpactando = true;
-
-      if (bloqueo) {
-        _mensaje = '¡GOLPE BLOQUEADO!';
+      _rivalAtacando = false;
+      if (defendido) {
+        _defensas++;
+        _puntos += 5;
+        _mensaje = '¡Buena defensa! +5 puntos';
       } else {
         _golpesRecibidos++;
-        _puntos = math.max(0, _puntos - 15);
-        _mensaje = '-15 PUNTOS';
+        _mensaje = '¡Te golpeó! ¡Volvé a la guardia!';
+        _rivalImpactando = true;
       }
     });
 
-    if (bloqueo) {
-      _hablar('Bien. Bloqueaste el golpe');
+    if (defendido) {
+      _hablar('¡Buena defensa!');
     } else {
-      _hablar('Golpe recibido');
+      _hablar('¡Te golpeó! Volvé a la guardia');
+      _temporizadorImpacto?.cancel();
+      _temporizadorImpacto = Timer(
+        const Duration(milliseconds: 600),
+        () {
+          if (!mounted) return;
+          setState(() {
+            _rivalImpactando = false;
+          });
+        },
+      );
     }
 
     if (_golpesRecibidos >= _maximoGolpes) {
-      _temporizadorImpacto = Timer(
-        const Duration(milliseconds: 500),
-        _finalizarPorKnockout,
-      );
-      return;
+      _finalizarKnockout();
+    } else {
+      _programarAtaqueRival();
     }
-
-    _temporizadorImpacto = Timer(
-      const Duration(milliseconds: 700),
-      () {
-        if (!mounted) return;
-
-        setState(() {
-          _rivalAtacando = false;
-          _rivalImpactando = false;
-          if (_entrenando && !_knockout) {
-            _mensaje = 'MANTENÉ LA GUARDIA';
-          }
-        });
-      },
-    );
   }
 
-  Future<void> _finalizarPorKnockout() async {
-    if (!mounted || _knockout) return;
-
-    _temporizadorAtaque?.cancel();
-    _temporizadorImpacto?.cancel();
-    _temporizadorReintento?.cancel();
-
+  void _finalizarKnockout() {
+    if (!mounted) return;
     setState(() {
       _knockout = true;
       _entrenando = false;
       _rivalAtacando = false;
       _rivalImpactando = false;
-      _mensaje = 'PERDISTE POR KNOCKOUT';
+      _mensaje = '¡KNOCKOUT! Entrenamiento finalizado';
     });
-
-    await _hablar(
-      'Perdiste por knockout. La próxima no bajes la guardia',
-    );
+    _temporizadorAtaque?.cancel();
+    _hablar('Knockout. Entrenamiento finalizado');
   }
 
-  void _reiniciarPartida() {
+  void _reiniciarEntrenamiento() {
     _temporizadorAtaque?.cancel();
     _temporizadorImpacto?.cancel();
-    _temporizadorReintento?.cancel();
-
     setState(() {
-      _knockout = false;
       _entrenando = false;
+      _knockout = false;
       _rivalAtacando = false;
       _rivalImpactando = false;
-      _golpesRecibidos = 0;
       _puntos = 0;
       _aciertos = 0;
       _intentos = 0;
-      _ultimoMovimiento = null;
-      _mensaje = 'Ubicate frente a la cámara';
-      _movimientoActual = 'Ubicate frente a la cámara';
-    });
-
-    _hablar('Nueva partida. Prepará tu guardia');
-  }
-
-  void _detenerEntrenamiento() {
-    _temporizadorReintento?.cancel();
-    _temporizadorAtaque?.cancel();
-    _temporizadorImpacto?.cancel();
-
-    setState(() {
-      _entrenando = false;
-      _inicioVerde = null;
+      _golpesRecibidos = 0;
+      _defensas = 0;
       _estado = EstadoPosicion.rojo;
-      _mensaje = 'Entrenamiento detenido';
+      _inicioVerde = null;
+      _mensaje = 'Ubicate dentro del marco para comenzar';
       _movimientoActual = 'Ubicate frente a la cámara';
-      _rivalAtacando = false;
-      _rivalImpactando = false;
     });
-
-    _hablar('Entrenamiento detenido');
+    _hablar('Entrenamiento reiniciado. Ubicate frente a la cámara');
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      _temporizadorAtaque?.cancel();
-      _camera?.dispose();
-      _camera = null;
-    } else if (state == AppLifecycleState.resumed && mounted) {
-      _iniciarCamara();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-
-    _temporizadorReintento?.cancel();
-    _temporizadorAtaque?.cancel();
-    _temporizadorImpacto?.cancel();
-    _temporizadorAnimacion?.cancel();
-
-    _camera?.dispose();
-    _detector.close();
-    _tts.stop();
-
-    super.dispose();
-  }
-
-  Color get _colorEstado {
+  Color _colorEstado() {
     switch (_estado) {
       case EstadoPosicion.rojo:
         return Colors.redAccent;
@@ -767,23 +692,33 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
     }
   }
 
-  String get _textoEstado {
-    switch (_estado) {
-      case EstadoPosicion.rojo:
-        return 'BUSCANDO TU POSICIÓN';
-      case EstadoPosicion.amarillo:
-        return 'AJUSTÁ TU POSICIÓN';
-      case EstadoPosicion.verde:
-        return _entrenando
-            ? 'POSICIÓN CORRECTA'
-            : '¡MANTENÉ LA POSICIÓN!';
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _camera?.dispose();
+      _camera = null;
+    } else if (state == AppLifecycleState.resumed) {
+      _iniciarCamara();
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _temporizadorReintento?.cancel();
+    _temporizadorAtaque?.cancel();
+    _temporizadorImpacto?.cancel();
+    _temporizadorAnimacion?.cancel();
+    _camera?.dispose();
+    _detector.close();
+    _tts.stop();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final camera = _camera;
-
     return Scaffold(
       body: SafeArea(
         child: Stack(
@@ -793,9 +728,19 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
               CameraPreview(camera)
             else
               const ColoredBox(
-                color: Color(0xFF101722),
+                color: Color(0xFF080D16),
+                child: Center(
+                  child: CircularProgressIndicator(
+                    color: Colors.greenAccent,
+                  ),
+                ),
               ),
-
+            CustomPaint(
+              painter: MarcoPainter(
+                color: _colorEstado(),
+                entrenando: _entrenando,
+              ),
+            ),
             if (_ultimaPose != null)
               CustomPaint(
                 painter: EsqueletoPainter(
@@ -804,303 +749,233 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
                   altoImagen: _altoImagen.toDouble(),
                 ),
               ),
-
-            IgnorePointer(
-              child: CustomPaint(
-                painter: MarcoPainter(color: _colorEstado),
+            CustomPaint(
+              painter: RivalPainter(
+                atacando: _rivalAtacando,
+                impactando: _rivalImpactando,
+                knockout: _knockout,
               ),
             ),
-
-            Positioned(
-              right: 5,
-              top: 100,
-              bottom: 110,
-              width: 125,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: RivalPainter(
-                    atacando: _rivalAtacando,
-                    impactando: _rivalImpactando,
-                  ),
-                ),
-              ),
-            ),
-
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'BOXEO LIBRE',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
-                      color: Colors.white,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.75),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.greenAccent,
-                      ),
-                    ),
-                    child: Text(
-                      '$_puntos PTS',
-                      style: const TextStyle(
-                        color: Colors.greenAccent,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 17,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Positioned(
-              top: 65,
-              left: 15,
-              right: 15,
-              child: Column(
-                children: [
-                  Text(
-                    _textoEstado,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: _colorEstado,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 17,
-                      shadows: const [
-                        Shadow(
-                          color: Colors.black,
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  if (!_entrenando &&
-                      !_knockout &&
-                      _estado == EstadoPosicion.verde)
-                    const Text(
-                      'Mantené la posición durante 3 segundos',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        shadows: [
-                          Shadow(
-                            color: Colors.black,
-                            blurRadius: 6,
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-
-            Positioned(
-              left: 15,
-              right: 15,
-              bottom: 105,
-              child: Column(
-                children: [
-                  Text(
-                    _knockout
-                        ? 'KNOCKOUT'
-                        : (_entrenando
-                            ? _movimientoActual
-                            : _mensaje),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 29,
-                      fontWeight: FontWeight.w900,
-                      color: _knockout
-                          ? Colors.redAccent
-                          : Colors.white,
-                      shadows: const [
-                        Shadow(
-                          color: Colors.black,
-                          blurRadius: 10,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    _mensaje,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.greenAccent,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black,
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'GOLPES RECIBIDOS: $_golpesRecibidos / $_maximoGolpes',
-                    style: const TextStyle(
-                      color: Colors.orangeAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Positioned(
-              bottom: 15,
-              left: 15,
-              right: 15,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _dato('ACIERTOS', '$_aciertos'),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _dato('INTENTOS', '$_intentos'),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _knockout
-                            ? Colors.orange
-                            : (_entrenando
-                                ? Colors.redAccent
-                                : Colors.green),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 15,
-                        ),
-                      ),
-                      onPressed: _iniciando
-                          ? null
-                          : (_knockout
-                              ? _reiniciarPartida
-                              : (_entrenando
-                                  ? _detenerEntrenamiento
-                                  : (_estado == EstadoPosicion.verde
-                                      ? _comenzarEntrenamiento
-                                      : null))),
-                      child: Text(
-                        _knockout
-                            ? 'REINICIAR'
-                            : (_entrenando
-                                ? 'DETENER'
-                                : 'ENTRENAR'),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            if (_iniciando)
-              const Center(
-                child: CircularProgressIndicator(
-                  color: Colors.greenAccent,
-                ),
-              ),
+            _construirInterfaz(),
           ],
         ),
       ),
     );
   }
 
-  Widget _dato(String titulo, String valor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.72),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white24),
-      ),
-      child: Column(
-        children: [
-          Text(
-            valor,
-            style: const TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.bold,
-              color: Colors.greenAccent,
-            ),
+  Widget _construirInterfaz() {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
           ),
-          Text(
-            titulo,
-            style: const TextStyle(
-              fontSize: 10,
-              color: Colors.white,
-            ),
+          color: Colors.black.withOpacity(0.55),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.sports_mma,
+                color: Colors.greenAccent,
+                size: 28,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'BOXEO LIBRE',
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+              Text(
+                '$_puntos PTS',
+                style: const TextStyle(
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.black.withOpacity(0.60),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _colorEstado(), width: 2),
+          ),
+          child: Column(
+            children: [
+              Text(
+                _mensaje,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _colorEstado(),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              if (_entrenando && !_knockout) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'MOVIMIENTO: $_movimientoActual',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const Spacer(),
+        Container(
+          margin: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.black.withOpacity(0.72),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _dato('ACIERTOS', '$_aciertos', Colors.greenAccent),
+                  _dato('INTENTOS', '$_intentos', Colors.amber),
+                  _dato('DEFENSAS', '$_defensas', Colors.cyanAccent),
+                  _dato('GOLPES', '$_golpesRecibidos/$_maximoGolpes',
+                      Colors.redAccent),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (!_entrenando && !_knockout)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _comenzarEntrenamiento,
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('COMENZAR ENTRENAMIENTO'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.greenAccent,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              if (_knockout)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _reiniciarEntrenamiento,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('VOLVER A ENTRENAR'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.amber,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              if (_entrenando)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _reiniciarEntrenamiento,
+                    icon: const Icon(Icons.stop),
+                    label: const Text('FINALIZAR ENTRENAMIENTO'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.redAccent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
-}
+
+  Widget _dato(String titulo, String valor, Color color) {
+    return Column(
+      children: [
+        Text(
+          titulo,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 10,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          valor,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.bold,
+            fontSize: 17,
+          ),
+        ),
+      ],
+    );
+  }}
 
 class MarcoPainter extends CustomPainter {
   final Color color;
+  final bool entrenando;
 
-  MarcoPainter({required this.color});
+  MarcoPainter({
+    required this.color,
+    required this.entrenando,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = color
+      ..color = color.withOpacity(0.85)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4;
 
-    final rect = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.48),
-      width: size.width * 0.76,
-      height: size.height * 0.67,
+    final rect = Rect.fromLTWH(
+      size.width * 0.12,
+      size.height * 0.12,
+      size.width * 0.76,
+      size.height * 0.65,
     );
 
-    const esquina = 28.0;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(24)),
+      paint,
+    );
 
-    final path = Path()
-      ..moveTo(rect.left, rect.top + esquina)
-      ..lineTo(rect.left, rect.top)
-      ..lineTo(rect.left + esquina, rect.top)
-      ..moveTo(rect.right - esquina, rect.top)
-      ..lineTo(rect.right, rect.top)
-      ..lineTo(rect.right, rect.top + esquina)
-      ..moveTo(rect.left, rect.bottom - esquina)
-      ..lineTo(rect.left, rect.bottom)
-      ..lineTo(rect.left + esquina, rect.bottom)
-      ..moveTo(rect.right - esquina, rect.bottom)
-      ..lineTo(rect.right, rect.bottom)
-      ..lineTo(rect.right, rect.bottom - esquina);
+    final puntoPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
 
-    canvas.drawPath(path, paint);
+    final radio = entrenando ? 8.0 : 12.0;
+    canvas.drawCircle(
+      Offset(size.width * 0.5, size.height * 0.12),
+      radio,
+      puntoPaint,
+    );
   }
 
   @override
   bool shouldRepaint(covariant MarcoPainter oldDelegate) {
-    return oldDelegate.color != color;
+    return oldDelegate.color != color ||
+        oldDelegate.entrenando != entrenando;
   }
 }
 
@@ -1117,30 +992,19 @@ class EsqueletoPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final puntos = pose.landmarks;
-
-    final escala = math.max(
-      size.width / anchoImagen,
-      size.height / altoImagen,
-    );
-
-    final imagenAncho = anchoImagen * escala;
-    final imagenAlto = altoImagen * escala;
-
-    final desplazamientoX = (size.width - imagenAncho) / 2;
-    final desplazamientoY = (size.height - imagenAlto) / 2;
+    final escalaX = size.width / anchoImagen;
+    final escalaY = size.height / altoImagen;
 
     Offset? punto(PoseLandmarkType tipo) {
-      final p = puntos[tipo];
-      if (p == null) return null;
-
-      final x = p.x * escala + desplazamientoX;
-      final y = p.y * escala + desplazamientoY;
-
-      return Offset(size.width - x, y);
+      final landmark = pose.landmarks[tipo];
+      if (landmark == null || landmark.likelihood < 0.25) return null;
+      return Offset(
+        landmark.x * escalaX,
+        landmark.y * escalaY,
+      );
     }
 
-    final conexiones = [
+    final huesos = [
       [PoseLandmarkType.leftShoulder, PoseLandmarkType.rightShoulder],
       [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftElbow],
       [PoseLandmarkType.leftElbow, PoseLandmarkType.leftWrist],
@@ -1149,25 +1013,30 @@ class EsqueletoPainter extends CustomPainter {
       [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftHip],
       [PoseLandmarkType.rightShoulder, PoseLandmarkType.rightHip],
       [PoseLandmarkType.leftHip, PoseLandmarkType.rightHip],
+      [PoseLandmarkType.leftHip, PoseLandmarkType.leftKnee],
+      [PoseLandmarkType.leftKnee, PoseLandmarkType.leftAnkle],
+      [PoseLandmarkType.rightHip, PoseLandmarkType.rightKnee],
+      [PoseLandmarkType.rightKnee, PoseLandmarkType.rightAnkle],
     ];
 
     final linea = Paint()
-      ..color = Colors.greenAccent
+      ..color = Colors.greenAccent.withOpacity(0.90)
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
 
-    for (final conexion in conexiones) {
-      final a = punto(conexion[0]);
-      final b = punto(conexion[1]);
+    final articulacion = Paint()
+      ..color = Colors.greenAccent
+      ..style = PaintingStyle.fill;
 
+    for (final hueso in huesos) {
+      final a = punto(hueso[0]);
+      final b = punto(hueso[1]);
       if (a != null && b != null) {
         canvas.drawLine(a, b, linea);
       }
     }
 
-    final circulo = Paint()..color = Colors.greenAccent;
-
-    for (final tipo in [
+    final articulaciones = [
       PoseLandmarkType.nose,
       PoseLandmarkType.leftShoulder,
       PoseLandmarkType.rightShoulder,
@@ -1177,152 +1046,145 @@ class EsqueletoPainter extends CustomPainter {
       PoseLandmarkType.rightWrist,
       PoseLandmarkType.leftHip,
       PoseLandmarkType.rightHip,
-    ]) {
+      PoseLandmarkType.leftKnee,
+      PoseLandmarkType.rightKnee,
+      PoseLandmarkType.leftAnkle,
+      PoseLandmarkType.rightAnkle,
+    ];
+
+    for (final tipo in articulaciones) {
       final p = punto(tipo);
       if (p != null) {
-        canvas.drawCircle(p, 4, circulo);
+        canvas.drawCircle(p, 5, articulacion);
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant EsqueletoPainter oldDelegate) {
-    return true;
+    return oldDelegate.pose != pose ||
+        oldDelegate.anchoImagen != anchoImagen ||
+        oldDelegate.altoImagen != altoImagen;
   }
 }
 
 class RivalPainter extends CustomPainter {
   final bool atacando;
   final bool impactando;
+  final bool knockout;
 
   RivalPainter({
     required this.atacando,
     required this.impactando,
+    required this.knockout,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final centro = size.width * 0.58;
-    final desplazamiento = atacando ? -17.0 : 0.0;
+    final centroX = size.width * 0.78;
+    final baseY = size.height * 0.72;
+    final escala = size.width * 0.001;
 
-    final cuerpo = Paint()
-      ..color = const Color(0xFFB7D0E8).withOpacity(0.25);
+    final cuerpoPaint = Paint()
+      ..color = Colors.redAccent.withOpacity(0.30)
+      ..style = PaintingStyle.fill;
 
-    final borde = Paint()
-      ..color = Colors.white.withOpacity(0.40)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+    final lineaPaint = Paint()
+      ..color = Colors.redAccent.withOpacity(0.65)
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
 
-    final cabeza = Offset(centro, size.height * 0.14);
+    final cabeza = Offset(centroX, baseY - 180 * escala);
+    final hombroIzq = Offset(centroX - 38 * escala, baseY - 130 * escala);
+    final hombroDer = Offset(centroX + 38 * escala, baseY - 130 * escala);
+    final caderaIzq = Offset(centroX - 25 * escala, baseY - 50 * escala);
+    final caderaDer = Offset(centroX + 25 * escala, baseY - 50 * escala);
 
-    canvas.drawCircle(cabeza, 22, cuerpo);
-    canvas.drawCircle(cabeza, 22, borde);
+    canvas.drawCircle(cabeza, 28 * escala, cuerpoPaint);
+    canvas.drawCircle(cabeza, 28 * escala, lineaPaint);
 
-    final torso = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(centro, size.height * 0.42),
-        width: 48,
-        height: 105,
-      ),
-      const Radius.circular(22),
+    canvas.drawLine(hombroIzq, hombroDer, lineaPaint);
+    canvas.drawLine(hombroIzq, caderaIzq, lineaPaint);
+    canvas.drawLine(hombroDer, caderaDer, lineaPaint);
+    canvas.drawLine(caderaIzq, caderaDer, lineaPaint);
+
+    final brazoIzq = Offset(
+      hombroIzq.dx - 25 * escala,
+      hombroIzq.dy + 55 * escala,
     );
 
-    canvas.drawRRect(torso, cuerpo);
-    canvas.drawRRect(torso, borde);
-
-    final brazo = Paint()
-      ..color = const Color(0xFFB7D0E8).withOpacity(0.35)
-      ..strokeWidth = 15
-      ..strokeCap = StrokeCap.round;
-
-    final hombroI = Offset(
-      centro - 15,
-      size.height * 0.35,
+    final brazoDer = Offset(
+      hombroDer.dx + 25 * escala,
+      hombroDer.dy + 55 * escala,
     );
 
-    final hombroD = Offset(
-      centro + 15,
-      size.height * 0.35,
+    final puñoIzq = Offset(
+      brazoIzq.dx - 20 * escala,
+      brazoIzq.dy + 20 * escala,
     );
 
-    final codoI = Offset(
-      centro - 32,
-      size.height * 0.46,
+    final puñoDer = Offset(
+      brazoDer.dx + 20 * escala,
+      brazoDer.dy + 20 * escala,
     );
-
-    final punoI = Offset(
-      centro - 42,
-      size.height * 0.34,
-    );
-
-    final codoD = atacando
-        ? Offset(centro - 5, size.height * 0.40)
-        : Offset(centro + 32, size.height * 0.46);
-
-    final punoD = atacando
-        ? Offset(
-            centro - 70 + desplazamiento,
-            size.height * 0.42,
-          )
-        : Offset(
-            centro + 42,
-            size.height * 0.34,
-          );
-
-    canvas.drawLine(hombroI, codoI, brazo);
-    canvas.drawLine(codoI, punoI, brazo);
-
-    canvas.drawLine(hombroD, codoD, brazo);
-    canvas.drawLine(codoD, punoD, brazo);
-
-    final pierna = Paint()
-      ..color = const Color(0xFFB7D0E8).withOpacity(0.30)
-      ..strokeWidth = 17
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(
-      Offset(centro - 12, size.height * 0.86),
-      Offset(centro - 22, size.height * 0.99),
-      pierna,
-    );
-
-    canvas.drawLine(
-      Offset(centro + 12, size.height * 0.86),
-      Offset(centro + 22, size.height * 0.99),
-      pierna,
-    );
-
-    final guante = Paint()
-      ..color = atacando
-          ? Colors.redAccent.withOpacity(0.85)
-          : Colors.lightBlueAccent.withOpacity(0.65);
-
-    canvas.drawCircle(punoI, 11, guante);
-    canvas.drawCircle(punoD, 12, guante);
 
     if (atacando) {
-      final lineaAtaque = Paint()
-        ..color = Colors.redAccent.withOpacity(0.65)
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-
       canvas.drawLine(
-        Offset(centro - 48, size.height * 0.42),
-        Offset(centro - 105, size.height * 0.42),
-        lineaAtaque,
+        hombroDer,
+        Offset(centroX - 100 * escala, hombroDer.dy + 20 * escala),
+        lineaPaint,
       );
+      canvas.drawCircle(
+        Offset(centroX - 100 * escala, hombroDer.dy + 20 * escala),
+        12 * escala,
+        cuerpoPaint,
+      );
+    } else {
+      canvas.drawLine(hombroIzq, brazoIzq, lineaPaint);
+      canvas.drawLine(hombroDer, brazoDer, lineaPaint);
+      canvas.drawCircle(puñoIzq, 12 * escala, cuerpoPaint);
+      canvas.drawCircle(puñoDer, 12 * escala, cuerpoPaint);
     }
 
+    canvas.drawLine(
+      caderaIzq,
+      Offset(caderaIzq.dx - 15 * escala, baseY),
+      lineaPaint,
+    );
+    canvas.drawLine(
+      caderaDer,
+      Offset(caderaDer.dx + 15 * escala, baseY),
+      lineaPaint,
+    );
+
     if (impactando) {
-      final destello = Paint()
-        ..color = Colors.orangeAccent.withOpacity(0.9)
+      final efectoPaint = Paint()
+        ..color = Colors.amber.withOpacity(0.75)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4;
+      canvas.drawCircle(cabeza, 42 * escala, efectoPaint);
+    }
 
-      canvas.drawCircle(
-        Offset(centro - 85, size.height * 0.43),
-        22,
-        destello,
+    if (knockout) {
+      final textoPainter = TextPainter(
+        text: const TextSpan(
+          text: 'K.O.',
+          style: TextStyle(
+            color: Colors.redAccent,
+            fontSize: 36,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      );
+      textoPainter.layout();
+      textoPainter.paint(
+        canvas,
+        Offset(
+          centroX - textoPainter.width / 2,
+          cabeza.dy - 70 * escala,
+        ),
       );
     }
   }
@@ -1330,6 +1192,7 @@ class RivalPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant RivalPainter oldDelegate) {
     return oldDelegate.atacando != atacando ||
-        oldDelegate.impactando != impactando;
+        oldDelegate.impactando != impactando ||
+        oldDelegate.knockout != knockout;
   }
 }
