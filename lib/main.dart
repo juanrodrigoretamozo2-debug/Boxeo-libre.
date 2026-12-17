@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -5,7 +6,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 void main() => runApp(const BoxeoLibre());
 
-const verde = Color(0xFF00E676);
+const rojo = Color(0xFFE53935);
 const fondo = Color(0xFF101010);
 const panel = Color(0xFF202020);
 
@@ -13,106 +14,253 @@ class BoxeoLibre extends StatelessWidget {
   const BoxeoLibre({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Boxeo Libre',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: fondo,
-      colorScheme: const ColorScheme.dark(primary: verde),
-      appBarTheme: const AppBarTheme(backgroundColor: fondo),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: verde,
-          foregroundColor: Colors.black,
-          padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Boxeo Libre',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: fondo,
+        colorScheme: const ColorScheme.dark(primary: rojo),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: fondo,
+          foregroundColor: Colors.white,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: rojo,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
         ),
       ),
-    ),
-    home: const HomePage(),
+      home: const HomePage(),
+    );
+  }
+}
+
+class Rutina {
+  final String nombre;
+  final String descripcion;
+  final String nivel;
+  final int segundos;
+  final IconData icono;
+
+  const Rutina(
+    this.nombre,
+    this.descripcion,
+    this.nivel,
+    this.segundos,
+    this.icono,
   );
 }
 
 const rutinas = [
-  Rutina('Fundamentos', 'Guardia, postura, jab y cross.', 'Principiante', 120),
-  Rutina('Velocidad', 'Combinaciones cortas y rápidas.', 'Todos', 60),
-  Rutina('Cardio de boxeo', 'Rounds de sombra y resistencia.', 'Todos', 180),
-  Rutina('Defensa personal', 'Guardia, distancia y esquivas.', 'Todos', 120),
-  Rutina('Footwork', 'Pasos adelante, atrás y laterales.', 'Todos', 60),
-  Rutina('Shadowboxing', 'Golpes, defensa y desplazamientos.', 'Todos', 180),
-  Rutina('Entrenamiento completo', 'Técnica, velocidad y cardio.', 'Todos', 120),
+  Rutina('Fundamentos', 'Aprendé guardia, postura, jab y cross.',
+      'Principiante', 120, Icons.school),
+  Rutina('Velocidad', 'Combinaciones rápidas y reflejos.',
+      'Todos', 60, Icons.bolt),
+  Rutina('Cardio de boxeo', 'Resistencia y movimiento constante.',
+      'Todos', 180, Icons.favorite),
+  Rutina('Defensa personal', 'Guardia, distancia y esquivas.',
+      'Principiante', 120, Icons.shield),
+  Rutina('Footwork', 'Desplazamientos y equilibrio.',
+      'Todos', 60, Icons.directions_walk),
+  Rutina('Shadowboxing', 'Golpes y movimientos al aire.',
+      'Todos', 180, Icons.sports_mma),
+  Rutina('Entrenamiento completo', 'Técnica, velocidad y cardio.',
+      'Intermedio', 180, Icons.fitness_center),
 ];
-
-class Rutina {
-  final String nombre, descripcion, nivel;
-  final int segundos;
-  const Rutina(this.nombre, this.descripcion, this.nivel, this.segundos);
-}
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('🥊 BOXEO LIBRE',
-        style: TextStyle(color: verde, fontWeight: FontWeight.bold)),
-    ),
-    body: ListView(padding: const EdgeInsets.all(18), children: [
-      Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: panel,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
           children: [
-            Text('ENTRENÁ.\nSUPERATE.\nDEFENDETE.',
-              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900)),
-            SizedBox(height: 12),
-            Text('Boxeo, cardio y defensa para todos. '
-                'Sin anuncios, pagos ni niveles bloqueados.'),
+            Icon(Icons.sports_mma, color: rojo, size: 30),
+            SizedBox(width: 10),
+            Text('BOXEO LIBRE',
+                style: TextStyle(
+                    color: rojo,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5)),
           ],
         ),
       ),
-      const SizedBox(height: 18),
-      ElevatedButton.icon(
-        icon: const Icon(Icons.timer),
-        label: const Text('ENTRENAMIENTO PERSONALIZADO'),
-        onPressed: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => const SetupPage())),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF7F1010), Color(0xFF241010)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: rojo.withOpacity(0.5)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ENTRENÁ.',
+                    style: TextStyle(
+                        fontSize: 34, fontWeight: FontWeight.w900)),
+                Text('SUPERATE.',
+                    style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w900,
+                        color: rojo)),
+                Text('DEFENDETE.',
+                    style: TextStyle(
+                        fontSize: 34, fontWeight: FontWeight.w900)),
+                SizedBox(height: 12),
+                Text(
+                  'Tu entrenamiento comienza hoy. '
+                  'Disciplina, técnica y resistencia.',
+                  style: TextStyle(fontSize: 15, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('COMENZAR ENTRENAMIENTO'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SetupPage(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            'ÁREAS DE ENTRENAMIENTO',
+            style: TextStyle(
+                color: rojo, fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 1.45,
+            children: [
+              _area(context, 'VELOCIDAD', Icons.bolt, rutinas[1]),
+              _area(context, 'CARDIO', Icons.favorite, rutinas[2]),
+              _area(context, 'TÉCNICA', Icons.school, rutinas[0]),
+              _area(context, 'DEFENSA', Icons.shield, rutinas[3]),
+            ],
+          ),
+          const SizedBox(height: 26),
+          const Text(
+            'TODAS LAS RUTINAS',
+            style: TextStyle(
+                color: rojo, fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          ...rutinas.map((r) => Card(
+                color: panel,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ListTile(
+                  leading: Icon(r.icono, color: rojo, size: 30),
+                  title: Text(r.nombre,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${r.nivel} • ${r.descripcion}'),
+                  trailing: const Icon(Icons.chevron_right, color: rojo),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SetupPage(rutina: r),
+                    ),
+                  ),
+                ),
+              )),
+          const SizedBox(height: 20),
+          Card(
+            color: panel,
+            child: const Padding(
+              padding: EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  Icon(Icons.psychology, color: rojo, size: 38),
+                  SizedBox(height: 8),
+                  Text('ENTRENADOR INTELIGENTE',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: rojo,
+                          fontSize: 17)),
+                  SizedBox(height: 8),
+                  Text(
+                    'Consignas de entrenamiento, combinaciones '
+                    'y ejercicios guiados por voz.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'BOXEO LIBRE • GRATUITO PARA TODOS',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: rojo, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Entrená progresivamente. La aplicación es educativa '
+            'y no reemplaza la supervisión de un entrenador.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ],
       ),
-      const SizedBox(height: 24),
-      const Text('TODAS LAS RUTINAS',
-        style: TextStyle(color: verde, fontSize: 20,
-          fontWeight: FontWeight.bold)),
-      const SizedBox(height: 10),
-      ...rutinas.map((r) => Card(
-        color: panel,
-        child: ListTile(
-          leading: const Icon(Icons.sports_mma, color: verde),
-          title: Text(r.nombre),
-          subtitle: Text('${r.nivel} • ${r.descripcion}'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context,
-            MaterialPageRoute(builder: (_) => SetupPage(rutina: r))),
+    );
+  }
+
+  Widget _area(
+      BuildContext context, String titulo, IconData icono, Rutina rutina) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SetupPage(rutina: rutina)),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: panel,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: rojo.withOpacity(0.35)),
         ),
-      )),
-      const SizedBox(height: 16),
-      const Text('GRATUITO PARA TODOS • CÓDIGO ABIERTO MIT',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: verde)),
-      const SizedBox(height: 8),
-      const Text('Entrená de forma gradual. Esta app es educativa '
-          'y no reemplaza a un entrenador profesional.',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Colors.white60)),
-    ]),
-  );
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icono, color: rojo, size: 34),
+            const SizedBox(height: 8),
+            Text(titulo,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class SetupPage extends StatefulWidget {
   final Rutina? rutina;
+
   const SetupPage({super.key, this.rutina});
 
   @override
@@ -120,67 +268,95 @@ class SetupPage extends StatefulWidget {
 }
 
 class _SetupPageState extends State<SetupPage> {
-  int rounds = 3, roundSecs = 120, restSecs = 60;
+  int rounds = 3;
+  int roundSecs = 120;
+  int restSecs = 60;
   bool voice = true;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('CONFIGURAR')),
-    body: ListView(padding: const EdgeInsets.all(22), children: [
-      Text(widget.rutina?.nombre ?? 'Entrenamiento libre',
-        style: const TextStyle(fontSize: 27, color: verde,
-          fontWeight: FontWeight.bold)),
-      const SizedBox(height: 18),
-      const Text('Rounds'),
-      DropdownButton<int>(
-        value: rounds,
-        isExpanded: true,
-        items: [3, 6, 8, 12].map((n) =>
-          DropdownMenuItem(value: n, child: Text('$n rounds'))).toList(),
-        onChanged: (v) => setState(() => rounds = v!),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('CONFIGURAR ENTRENAMIENTO')),
+      body: ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          Icon(widget.rutina?.icono ?? Icons.sports_mma,
+              color: rojo, size: 65),
+          const SizedBox(height: 12),
+          Text(
+            widget.rutina?.nombre ?? 'Entrenamiento libre',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: rojo, fontSize: 26, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 25),
+          const Text('CANTIDAD DE ROUNDS'),
+          DropdownButton<int>(
+            value: rounds,
+            isExpanded: true,
+            items: [3, 6, 8, 12]
+                .map((n) => DropdownMenuItem(
+                    value: n, child: Text('$n rounds')))
+                .toList(),
+            onChanged: (v) => setState(() => rounds = v!),
+          ),
+          const SizedBox(height: 20),
+          const Text('DURACIÓN DEL ROUND'),
+          DropdownButton<int>(
+            value: roundSecs,
+            isExpanded: true,
+            items: [60, 120, 180, 300]
+                .map((n) => DropdownMenuItem(
+                    value: n, child: Text('${n ~/ 60} minuto(s)')))
+                .toList(),
+            onChanged: (v) => setState(() => roundSecs = v!),
+          ),
+          const SizedBox(height: 20),
+          const Text('DESCANSO'),
+          DropdownButton<int>(
+            value: restSecs,
+            isExpanded: true,
+            items: [30, 60, 90]
+                .map((n) => DropdownMenuItem(
+                    value: n, child: Text('$n segundos')))
+                .toList(),
+            onChanged: (v) => setState(() => restSecs = v!),
+          ),
+          const SizedBox(height: 15),
+          SwitchListTile(
+            title: const Text('ENTRENADOR POR VOZ'),
+            secondary: const Icon(Icons.volume_up, color: rojo),
+            value: voice,
+            activeColor: rojo,
+            onChanged: (v) => setState(() => voice = v),
+          ),
+          const SizedBox(height: 30),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('COMENZAR'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SessionPage(
+                  rounds: rounds,
+                  roundSecs: roundSecs,
+                  restSecs: restSecs,
+                  voice: voice,
+                  routine: widget.rutina,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 14),
-      const Text('Duración de cada round'),
-      DropdownButton<int>(
-        value: roundSecs,
-        isExpanded: true,
-        items: [60, 120, 180, 300].map((n) =>
-          DropdownMenuItem(value: n, child: Text('${n ~/ 60} minuto(s)'))).toList(),
-        onChanged: (v) => setState(() => roundSecs = v!),
-      ),
-      const SizedBox(height: 14),
-      const Text('Descanso'),
-      DropdownButton<int>(
-        value: restSecs,
-        isExpanded: true,
-        items: [30, 60, 90].map((n) =>
-          DropdownMenuItem(value: n, child: Text('$n segundos'))).toList(),
-        onChanged: (v) => setState(() => restSecs = v!),
-      ),
-      SwitchListTile(
-        title: const Text('Indicaciones por voz'),
-        value: voice,
-        activeColor: verde,
-        onChanged: (v) => setState(() => voice = v),
-      ),
-      const SizedBox(height: 24),
-      ElevatedButton(
-        child: const Text('COMENZAR'),
-        onPressed: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => SessionPage(
-            rounds: rounds,
-            roundSecs: roundSecs,
-            restSecs: restSecs,
-            voice: voice,
-            routine: widget.rutina,
-          ))),
-      ),
-    ]),
-  );
+    );
+  }
 }
 
 class SessionPage extends StatefulWidget {
-  final int rounds, roundSecs, restSecs;
+  final int rounds;
+  final int roundSecs;
+  final int restSecs;
   final bool voice;
   final Rutina? routine;
 
@@ -202,19 +378,24 @@ class _SessionPageState extends State<SessionPage> {
   final rng = Random();
   Timer? timer;
 
-  int round = 1, left = 0;
-  bool running = false, resting = false, finished = false;
-  String cue = 'GUARDIA ARRIBA';
+  late int left;
+  int round = 1;
+  bool running = false;
+  bool resting = false;
+  bool finished = false;
+
+  String cue = '¡GUARDIA ARRIBA!';
 
   final calls = [
     'JAB',
     'CROSS',
-    'JAB-CROSS',
-    'HOOK IZQUIERDO',
-    'HOOK DERECHO',
+    'JAB CROSS',
+    'GANCHO IZQUIERDO',
+    'GANCHO DERECHO',
     'ESQUIVA Y SALÍ',
     'PASO LATERAL',
     'GUARDIA Y RESPIRÁ',
+    'MOVETE Y MANTENÉ LA DISTANCIA',
   ];
 
   @override
@@ -229,10 +410,10 @@ class _SessionPageState extends State<SessionPage> {
       '${(s ~/ 60).toString().padLeft(2, '0')}:'
       '${(s % 60).toString().padLeft(2, '0')}';
 
-  Future<void> say(String s) async {
+  Future<void> say(String text) async {
     if (widget.voice) {
       await tts.stop();
-      await tts.speak(s);
+      await tts.speak(text);
     }
   }
 
@@ -240,15 +421,20 @@ class _SessionPageState extends State<SessionPage> {
     if (running || finished) return;
 
     setState(() => running = true);
-    say('Round $round. Guardia arriba. Vamos.');
+    say(resting ? 'Terminó el descanso. Vamos.' : 'Guardia arriba. Vamos.');
 
     timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
 
       setState(() {
         if (left > 0) left--;
 
-        if (!resting && left > 0 && left % 10 == 0 &&
+        if (!resting &&
+            left > 0 &&
+            left % 15 == 0 &&
             widget.routine?.nombre != 'Fundamentos') {
           cue = calls[rng.nextInt(calls.length)];
           say(cue);
@@ -258,20 +444,20 @@ class _SessionPageState extends State<SessionPage> {
           if (!resting && round < widget.rounds) {
             resting = true;
             left = widget.restSecs;
-            cue = 'RECUPERÁ';
-            say('Round terminado. Descanso. Respirá y recuperate.');
+            cue = 'RECUPERÁ Y RESPIRÁ';
+            say('Round terminado. Descanso. Recuperate.');
           } else if (resting) {
             round++;
             resting = false;
             left = widget.roundSecs;
-            cue = 'GUARDIA ARRIBA';
+            cue = '¡GUARDIA ARRIBA!';
             say('Round $round. Vamos.');
           } else {
             finished = true;
             running = false;
-            cue = '¡BUEN TRABAJO!';
+            cue = '¡EXCELENTE TRABAJO!';
             t.cancel();
-            say('Entrenamiento completado. Buen trabajo.');
+            say('Entrenamiento completado. Felicitaciones.');
           }
         }
       });
@@ -292,7 +478,7 @@ class _SessionPageState extends State<SessionPage> {
       running = false;
       resting = false;
       finished = false;
-      cue = 'GUARDIA ARRIBA';
+      cue = '¡GUARDIA ARRIBA!';
     });
     tts.stop();
   }
@@ -305,50 +491,81 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ROUND DE BOXEO')),
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(widget.routine?.nombre.toUpperCase() ??
-                'ENTRENAMIENTO LIBRE',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: verde, fontSize: 20,
-                fontWeight: FontWeight.bold)),
-            const SizedBox(height: 18),
-            Text(finished ? 'FINALIZADO' :
-              resting ? 'DESCANSO • ROUND $round/${widget.rounds}' :
-              'ROUND $round/${widget.rounds}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22)),
-            const SizedBox(height: 20),
-            Text(clock(left),
-              style: const TextStyle(fontSize: 72, color: verde,
-                fontWeight: FontWeight.w900)),
-            const SizedBox(height: 20),
-            Text(cue,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 28,
-                fontWeight: FontWeight.bold)),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: finished ? reset : running ? pause : start,
-                child: Text(finished ? 'REPETIR' :
-                  running ? 'PAUSAR' : 'INICIAR / CONTINUAR'),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('ENTRENAMIENTO')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.sports_mma, color: rojo, size: 65),
+              Text(
+                widget.routine?.nombre.toUpperCase() ??
+                    'ENTRENAMIENTO LIBRE',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: rojo, fontSize: 20, fontWeight: FontWeight.bold),
               ),
-            ),
-            OutlinedButton(
-              onPressed: reset,
-              child: const Text('REINICIAR SESIÓN'),
-            ),
-          ],
+              const SizedBox(height: 25),
+              Text(
+                finished
+                    ? 'FINALIZADO'
+                    : resting
+                        ? 'DESCANSO • ROUND $round/${widget.rounds}'
+                        : 'ROUND $round/${widget.rounds}',
+                style: const TextStyle(fontSize: 22),
+              ),
+              const SizedBox(height: 25),
+              Text(
+                clock(left),
+                style: const TextStyle(
+                    fontSize: 76,
+                    color: rojo,
+                    fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 20),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: panel,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  cue,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 25, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 30),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  icon: Icon(finished
+                      ? Icons.refresh
+                      : running
+                          ? Icons.pause
+                          : Icons.play_arrow),
+                  onPressed: finished ? reset : running ? pause : start,
+                  label: Text(finished
+                      ? 'REPETIR'
+                      : running
+                          ? 'PAUSAR'
+                          : 'INICIAR / CONTINUAR'),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: reset,
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('REINICIAR'),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
