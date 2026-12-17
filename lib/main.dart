@@ -1311,19 +1311,19 @@ class RivalPainter extends CustomPainter {
     );
 
     if (atacando) {
-      final puñoAtaque = Offset(
+      final punoAtaque = Offset(
         centroX - 100 * escala,
         hombroDer.dy + 20 * escala,
       );
 
       canvas.drawLine(
         hombroDer,
-        puñoAtaque,
+        punoAtaque,
         lineaPaint,
       );
 
       canvas.drawCircle(
-        puñoAtaque,
+        punoAtaque,
         12 * escala,
         cuerpoPaint,
       );
