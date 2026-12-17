@@ -31,6 +31,10 @@ jobs:
       - name: Crear estructura Android
         run: flutter create --project-name=boxeo_libre --platforms=android .
 
+      - name: Habilitar permiso de camara
+        run: |
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA"/>' android/app/src/main/AndroidManifest.xml
+
       - name: Preparar proyecto
         run: flutter pub get
 
