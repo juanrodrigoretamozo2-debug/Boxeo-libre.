@@ -999,7 +999,7 @@ class RivalPainter extends CustomPainter {
     );
 
     if (activo) {
-      final puño = Paint()
+      final puno = Paint()
         ..color = Colors.redAccent.withOpacity(0.65);
 
       canvas.drawCircle(
