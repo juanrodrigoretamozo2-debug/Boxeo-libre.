@@ -31,6 +31,30 @@ jobs:
       - name: Crear estructura Android
         run: flutter create --project-name=boxeo_libre --platforms=android .
 
+      - name: Configurar Android SDK 35
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          s = s.replace(
+              "compileSdkVersion flutter.compileSdkVersion",
+              "compileSdkVersion 35"
+          )
+          s = s.replace(
+              "compileSdk = flutter.compileSdkVersion",
+              "compileSdk = 35"
+          )
+
+          if "compileSdkVersion 35" not in s and "compileSdk = 35" not in s:
+              raise SystemExit("No se pudo configurar Android SDK 35")
+
+          p.write_text(s)
+          print("Android SDK 35 configurado correctamente")
+          PY
+
       - name: Habilitar permiso de camara
         run: |
           sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA"/>' android/app/src/main/AndroidManifest.xml
