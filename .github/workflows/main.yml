@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - principal
 
 jobs:
@@ -26,6 +27,9 @@ jobs:
         with:
           flutter-version: '3.24.5'
           channel: stable
+
+      - name: Crear estructura Android
+        run: flutter create --platforms=android .
 
       - name: Preparar proyecto
         run: flutter pub get
