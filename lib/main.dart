@@ -23,7 +23,7 @@ class BoxeoLibreApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Boxeo Libre 3.0.1',
+      title: 'Boxeo Libre 3.1',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF080D16),
@@ -48,7 +48,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   int capitulo = 1;
   int victorias = 0;
 
-  final rivales = [
+  final List<String> rivales = [
     'Sombra',
     'El Técnico',
     'El Veloz',
@@ -56,12 +56,12 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     'El Campeón',
   ];
 
-  final objetivos = [
-    'Conseguí 5 golpes correctos',
-    'Conseguí 7 golpes correctos',
-    'Conseguí 9 golpes correctos',
-    'Conseguí 11 golpes correctos',
-    'Conseguí 15 golpes correctos',
+  final List<String> objetivos = [
+    'Derrotá a Sombra',
+    'Derrotá al Técnico',
+    'Derrotá al Veloz',
+    'Derrotá al Tanque',
+    'Derrotá al Campeón',
   ];
 
   @override
@@ -75,8 +75,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     if (!mounted) return;
 
     setState(() {
-      capitulo =
-          (p.getInt('historia_capitulo') ?? 1).clamp(1, 5).toInt();
+      capitulo = (p.getInt('historia_capitulo') ?? 1)
+          .clamp(1, 5)
+          .toInt();
       victorias = p.getInt('historia_victorias') ?? 0;
     });
   }
@@ -96,7 +97,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
 
     if (resultado == true && historia) {
       final p = await SharedPreferences.getInstance();
-
       final actual = p.getInt('historia_capitulo') ?? 1;
       final nuevasVictorias =
           (p.getInt('historia_victorias') ?? 0) + 1;
@@ -129,6 +129,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               size: 85,
               color: Colors.greenAccent,
             ),
+            const SizedBox(height: 8),
             const Text(
               'BOXEO LIBRE',
               textAlign: TextAlign.center,
@@ -140,7 +141,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               ),
             ),
             const Text(
-              'VERSIÓN 3.0.1 • TU CUERPO ES EL CONTROL',
+              'VERSIÓN 3.1 • TU CUERPO ES EL CONTROL',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white54),
             ),
@@ -278,7 +279,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                         : Colors.white38,
                   ),
                   title: Text('CAPÍTULO ${i + 1}'),
-                  subtitle: Text('${rivales[i]}\n${objetivos[i]}'),
+                  subtitle: Text(
+                    '${rivales[i]}\n${objetivos[i]}',
+                  ),
                   isThreeLine: true,
                   trailing: i + 1 == capitulo
                       ? const Icon(
@@ -320,24 +323,31 @@ class CombatePage extends StatefulWidget {
 }
 
 class _CombatePageState extends State<CombatePage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   CameraController? camara;
   late PoseDetector detector;
 
   final FlutterTts voz = FlutterTts();
 
+  late AnimationController animacionRival;
+  late AnimationController animacionKo;
+
   bool iniciando = true;
   bool entrenando = false;
   bool victoria = false;
   bool knockout = false;
+  bool rivalCaido = false;
   bool procesando = false;
   bool atacando = false;
   bool impactando = false;
+  bool golpeBloqueado = false;
 
   int puntos = 0;
   int aciertos = 0;
   int golpesRecibidos = 0;
   int defensas = 0;
+  int vidaRival = 10;
+  int vidaMaximaRival = 10;
 
   String mensaje = 'Preparando cámara...';
   String movimiento = 'GUARDIA';
@@ -351,8 +361,9 @@ class _CombatePageState extends State<CombatePage>
 
   Timer? ataqueTimer;
   Timer? efectoTimer;
+  Timer? bloqueoTimer;
 
-  final movimientos = [
+  final List<String> movimientos = [
     'JAB',
     'CROSS',
     'GANCHO',
@@ -366,7 +377,7 @@ class _CombatePageState extends State<CombatePage>
     const objetivos = [5, 7, 9, 11, 15];
     return widget.historia
         ? objetivos[widget.nivel - 1]
-        : 999999;
+        : 12;
   }
 
   int get maxGolpes => 4 + widget.nivel;
@@ -374,7 +385,21 @@ class _CombatePageState extends State<CombatePage>
   @override
   void initState() {
     super.initState();
+
     WidgetsBinding.instance.addObserver(this);
+
+    vidaMaximaRival = objetivoAciertos;
+    vidaRival = vidaMaximaRival;
+
+    animacionRival = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
+
+    animacionKo = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
 
     detector = PoseDetector(
       options: PoseDetectorOptions(
@@ -442,7 +467,7 @@ class _CombatePageState extends State<CombatePage>
       });
 
       hablar(
-        'Boxeo Libre tres punto cero. '
+        'Boxeo Libre tres punto uno. '
         'Ubicate frente a la cámara y prepará tu guardia.',
       );
     } catch (_) {
@@ -458,7 +483,6 @@ class _CombatePageState extends State<CombatePage>
   Uint8List convertir(CameraImage image) {
     final w = image.width;
     final h = image.height;
-
     final out = Uint8List(w * h + (w * h ~/ 2));
 
     final y = image.planes[0];
@@ -470,16 +494,17 @@ class _CombatePageState extends State<CombatePage>
     for (int fila = 0; fila < h; fila++) {
       for (int x = 0; x < w; x++) {
         out[destino++] = y.bytes[
-            fila * y.bytesPerRow + x * (y.bytesPerPixel ?? 1)];
+            fila * y.bytesPerRow +
+                x * (y.bytesPerPixel ?? 1)];
       }
     }
 
     for (int fila = 0; fila < h ~/ 2; fila++) {
       for (int x = 0; x < w ~/ 2; x++) {
-        final ui =
-            fila * u.bytesPerRow + x * (u.bytesPerPixel ?? 1);
-        final vi =
-            fila * v.bytesPerRow + x * (v.bytesPerPixel ?? 1);
+        final ui = fila * u.bytesPerRow +
+            x * (u.bytesPerPixel ?? 1);
+        final vi = fila * v.bytesPerRow +
+            x * (v.bytesPerPixel ?? 1);
 
         out[destino++] = v.bytes[vi];
         out[destino++] = u.bytes[ui];
@@ -487,9 +512,7 @@ class _CombatePageState extends State<CombatePage>
     }
 
     return out;
-  }
-
-  Future<void> analizar(CameraImage image) async {
+  }  Future<void> analizar(CameraImage image) async {
     if (procesando || camara == null || !mounted) return;
 
     procesando = true;
@@ -568,7 +591,9 @@ class _CombatePageState extends State<CombatePage>
       final l = p.landmarks[t];
       return l != null && l.likelihood > 0.35;
     });
-  }  void detectarMovimiento(Pose p) {
+  }
+
+  void detectarMovimiento(Pose p) {
     final ant = poseAnterior;
 
     if (ant == null || !valido(p) || !valido(ant)) return;
@@ -600,7 +625,6 @@ class _CombatePageState extends State<CombatePage>
     }
 
     final escala = distancia(hIzq.position, hDer.position);
-
     if (escala < 20) return;
 
     final mi = distancia(izq.position, izqAnt.position);
@@ -665,10 +689,14 @@ class _CombatePageState extends State<CombatePage>
   void comenzar() {
     if (entrenando) return;
 
+    bloqueoTimer?.cancel();
+    golpeBloqueado = false;
+
     setState(() {
       entrenando = true;
       victoria = false;
       knockout = false;
+      rivalCaido = false;
       atacando = false;
       impactando = false;
 
@@ -677,6 +705,8 @@ class _CombatePageState extends State<CombatePage>
       golpesRecibidos = 0;
       defensas = 0;
 
+      vidaRival = vidaMaximaRival;
+
       movimiento =
           movimientos[math.Random().nextInt(movimientos.length)];
 
@@ -684,25 +714,73 @@ class _CombatePageState extends State<CombatePage>
       dialogo = '¡Vamos! Demostrame lo que sabés.';
     });
 
+    animacionKo.reset();
+
     hablar('Comienza el combate. Prepará tu guardia.');
     programarAtaque();
   }
 
   void registrarAcierto() {
-    if (!entrenando || victoria || knockout) return;
+    if (!entrenando ||
+        victoria ||
+        knockout ||
+        rivalCaido ||
+        golpeBloqueado) {
+      return;
+    }
+
+    golpeBloqueado = true;
+
+    bloqueoTimer?.cancel();
+    bloqueoTimer = Timer(
+      const Duration(milliseconds: 650),
+      () {
+        golpeBloqueado = false;
+      },
+    );
+
+    final esGolpe = movimiento == 'JAB' ||
+        movimiento == 'CROSS' ||
+        movimiento == 'GANCHO' ||
+        movimiento == 'UPPERCUT';
+
+    if (esGolpe) {
+      golpearRival();
+    } else {
+      setState(() {
+        aciertos++;
+        puntos += 5;
+        defensas++;
+        mensaje = '¡Buena técnica defensiva! +5';
+        dialogo = '¡Muy bien! Seguí moviéndote.';
+      });
+
+      hablar('Buena defensa.');
+    }
+
+    if (!entrenando || rivalCaido) return;
+
+    movimiento =
+        movimientos[math.Random().nextInt(movimientos.length)];
+  }
+
+  void golpearRival() {
+    if (!entrenando || vidaRival <= 0) return;
+
+    final nombreGolpe = movimiento;
 
     setState(() {
       aciertos++;
       puntos += 10;
+      vidaRival = math.max(0, vidaRival - 1);
       impactando = true;
-      mensaje = '¡Golpe correcto! +10';
-      dialogo = '¡Buen golpe!';
+      mensaje = '¡IMPACTO! +10';
+      dialogo = '¡Buen golpe! ¡Me hiciste sentir eso!';
     });
 
     efectoTimer?.cancel();
-
     efectoTimer = Timer(
-      const Duration(milliseconds: 600),
+      const Duration(milliseconds: 420),
       () {
         if (mounted) {
           setState(() => impactando = false);
@@ -710,28 +788,24 @@ class _CombatePageState extends State<CombatePage>
       },
     );
 
-    hablar('Bien hecho. Buen golpe.');
+    hablar(nombreGolpe.toLowerCase() + '. ¡Buen golpe!');
 
-    if (aciertos >= objetivoAciertos) {
+    if (vidaRival <= 0) {
       finalizarVictoria();
-      return;
     }
-
-    movimiento =
-        movimientos[math.Random().nextInt(movimientos.length)];
   }
 
   void programarAtaque() {
     ataqueTimer?.cancel();
 
-    if (!entrenando || victoria || knockout) return;
+    if (!entrenando || victoria || knockout || rivalCaido) return;
 
     final demora = math.max(2, 6 - widget.nivel).toInt();
 
     ataqueTimer = Timer(
       Duration(seconds: demora + math.Random().nextInt(2)),
       () {
-        if (!mounted || !entrenando) return;
+        if (!mounted || !entrenando || rivalCaido) return;
 
         setState(() {
           atacando = true;
@@ -742,7 +816,6 @@ class _CombatePageState extends State<CombatePage>
         hablar('Voy a atacar. Prepará tu guardia.');
 
         efectoTimer?.cancel();
-
         efectoTimer = Timer(
           const Duration(milliseconds: 1400),
           resolverAtaque,
@@ -752,7 +825,7 @@ class _CombatePageState extends State<CombatePage>
   }
 
   void resolverAtaque() {
-    if (!mounted || !entrenando) return;
+    if (!mounted || !entrenando || rivalCaido) return;
 
     bool defendido = false;
     final p = ultimaPose;
@@ -769,8 +842,10 @@ class _CombatePageState extends State<CombatePage>
           der != null &&
           hIzq != null &&
           hDer != null) {
-        final escala =
-            distancia(hIzq.position, hDer.position);
+        final escala = distancia(
+          hIzq.position,
+          hDer.position,
+        );
 
         defendido =
             distancia(izq.position, nariz.position) <
@@ -798,7 +873,6 @@ class _CombatePageState extends State<CombatePage>
 
     if (!defendido) {
       efectoTimer?.cancel();
-
       efectoTimer = Timer(
         const Duration(milliseconds: 600),
         () {
@@ -817,37 +891,50 @@ class _CombatePageState extends State<CombatePage>
   }
 
   Future<void> finalizarVictoria() async {
+    if (!mounted || !entrenando || rivalCaido) return;
+
+    ataqueTimer?.cancel();
+    efectoTimer?.cancel();
+    bloqueoTimer?.cancel();
+
+    setState(() {
+      entrenando = false;
+      rivalCaido = true;
+      victoria = false;
+      knockout = false;
+      atacando = false;
+      impactando = false;
+      mensaje = '¡KNOCKOUT AL RIVAL!';
+      dialogo = '¡Increíble! ¡Lo mandaste a la lona!';
+    });
+
+    hablar('¡Knockout! ¡Ganaste el combate!');
+
+    try {
+      await animacionKo.forward(from: 0);
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    setState(() {
+      victoria = true;
+      mensaje = '¡VICTORIA!';
+      dialogo = '¡Ganaste! Sos un gran boxeador.';
+    });
+  }
+
+  void finalizarKnockout() {
     if (!mounted || !entrenando) return;
 
     ataqueTimer?.cancel();
     efectoTimer?.cancel();
-
-    setState(() {
-      entrenando = false;
-      victoria = true;
-      knockout = false;
-      atacando = false;
-      impactando = false;
-      mensaje = '¡VICTORIA!';
-      dialogo = '¡Ganaste! Sos un gran boxeador.';
-    });
-
-    await hablar('Victoria. Ganaste el combate.');
-
-    // El menú principal registra la victoria
-    // cuando recibe el resultado del combate.
-  }
-
-  void finalizarKnockout() {
-    if (!mounted) return;
-
-    ataqueTimer?.cancel();
-    efectoTimer?.cancel();
+    bloqueoTimer?.cancel();
 
     setState(() {
       entrenando = false;
       knockout = true;
       victoria = false;
+      rivalCaido = false;
       atacando = false;
       mensaje = 'KNOCKOUT';
       dialogo = 'Esta vez gané. ¡Volvé a intentarlo!';
@@ -859,11 +946,16 @@ class _CombatePageState extends State<CombatePage>
   void reiniciar() {
     ataqueTimer?.cancel();
     efectoTimer?.cancel();
+    bloqueoTimer?.cancel();
+    golpeBloqueado = false;
+
+    animacionKo.reset();
 
     setState(() {
       entrenando = false;
       victoria = false;
       knockout = false;
+      rivalCaido = false;
       atacando = false;
       impactando = false;
 
@@ -871,6 +963,7 @@ class _CombatePageState extends State<CombatePage>
       aciertos = 0;
       defensas = 0;
       golpesRecibidos = 0;
+      vidaRival = vidaMaximaRival;
 
       mensaje = 'Preparado para volver a entrenar';
       dialogo = 'Te estaba esperando.';
@@ -899,15 +992,17 @@ class _CombatePageState extends State<CombatePage>
 
     ataqueTimer?.cancel();
     efectoTimer?.cancel();
+    bloqueoTimer?.cancel();
+
+    animacionRival.dispose();
+    animacionKo.dispose();
 
     camara?.dispose();
     detector.close();
     voz.stop();
 
     super.dispose();
-  }
-
-  @override
+  }  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
@@ -926,11 +1021,28 @@ class _CombatePageState extends State<CombatePage>
                 ),
               ),
 
-            CustomPaint(
-              painter: RivalPainter(
-                atacando: atacando,
-                impactando: impactando,
-                knockout: knockout,
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: Listenable.merge([
+                  animacionRival,
+                  animacionKo,
+                ]),
+                builder: (context, child) {
+                  return CustomPaint(
+                    painter: RivalPainter(
+                      atacando: atacando,
+                      impactando: impactando,
+                      rivalCaido: rivalCaido,
+                      animacion: animacionRival.value,
+                      progresoKo: animacionKo.value,
+                      pose: ultimaPose,
+                      anchoImagen: ancho.toDouble(),
+                      altoImagen: alto.toDouble(),
+                      espejo: camara?.description.lensDirection ==
+                          CameraLensDirection.front,
+                    ),
+                  );
+                },
               ),
             ),
 
@@ -945,8 +1057,11 @@ class _CombatePageState extends State<CombatePage>
     return Column(
       children: [
         Container(
-          color: Colors.black.withOpacity(0.8),
-          padding: const EdgeInsets.all(10),
+          color: Colors.black.withOpacity(0.82),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 5,
+          ),
           child: Row(
             children: [
               IconButton(
@@ -959,7 +1074,7 @@ class _CombatePageState extends State<CombatePage>
                 child: Text(
                   widget.historia
                       ? 'HISTORIA • NIVEL ${widget.nivel}'
-                      : 'BOXEO LIBRE 3.0.1',
+                      : 'BOXEO LIBRE 3.1',
                   style: const TextStyle(
                     color: Colors.greenAccent,
                     fontWeight: FontWeight.bold,
@@ -993,10 +1108,10 @@ class _CombatePageState extends State<CombatePage>
         const Spacer(),
 
         Container(
-          margin: const EdgeInsets.all(12),
-          padding: const EdgeInsets.all(15),
+          margin: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.82),
+            color: Colors.black.withOpacity(0.78),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: atacando
@@ -1014,16 +1129,49 @@ class _CombatePageState extends State<CombatePage>
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.favorite,
+                    color: Colors.redAccent,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: vidaRival / vidaMaximaRival,
+                        minHeight: 11,
+                        backgroundColor: Colors.white12,
+                        color: vidaRival <=
+                                vidaMaximaRival * 0.30
+                            ? Colors.redAccent
+                            : Colors.greenAccent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$vidaRival/$vidaMaximaRival',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 9),
               Text(
                 dialogo,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: 17,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 mensaje,
                 textAlign: TextAlign.center,
@@ -1032,12 +1180,15 @@ class _CombatePageState extends State<CombatePage>
                 ),
               ),
               if (entrenando)
-                Text(
-                  movimiento,
-                  style: const TextStyle(
-                    color: Colors.amber,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
+                Padding(
+                  padding: const EdgeInsets.only(top: 7),
+                  child: Text(
+                    movimiento,
+                    style: const TextStyle(
+                      color: Colors.amber,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
             ],
@@ -1046,28 +1197,56 @@ class _CombatePageState extends State<CombatePage>
 
         Container(
           margin: const EdgeInsets.all(10),
-          padding: const EdgeInsets.all(15),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.85),
+            color: Colors.black.withOpacity(0.88),
             borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.white24,
+            ),
           ),
           child: Column(
             children: [
-              Text('ACIERTOS: $aciertos / $objetivoAciertos'),
-              Text('DEFENSAS: $defensas'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  Text('GOLPES: $aciertos'),
+                  Text('DEFENSAS: $defensas'),
+                ],
+              ),
+              const SizedBox(height: 7),
               Text(
                 'GOLPES RECIBIDOS: $golpesRecibidos / $maxGolpes',
+                style: const TextStyle(color: Colors.white70),
               ),
               const SizedBox(height: 12),
 
-              if (!entrenando && !knockout && !victoria)
-                ElevatedButton(
+              if (iniciando)
+                const CircularProgressIndicator(
+                  color: Colors.greenAccent,
+                ),
+
+              if (!iniciando &&
+                  !entrenando &&
+                  !knockout &&
+                  !victoria &&
+                  !rivalCaido)
+                ElevatedButton.icon(
                   onPressed: comenzar,
-                  child: const Text('COMENZAR COMBATE'),
+                  icon: const Icon(Icons.sports_mma),
+                  label: const Text('COMENZAR COMBATE'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 13,
+                    ),
+                  ),
                 ),
 
               if (knockout || victoria)
-                ElevatedButton(
+                ElevatedButton.icon(
                   onPressed: () {
                     if (victoria) {
                       Navigator.pop(context, true);
@@ -1075,10 +1254,25 @@ class _CombatePageState extends State<CombatePage>
                       reiniciar();
                     }
                   },
-                  child: Text(
+                  icon: Icon(
+                    victoria
+                        ? Icons.emoji_events
+                        : Icons.refresh,
+                  ),
+                  label: Text(
                     victoria
                         ? 'CONTINUAR'
                         : 'VOLVER A ENTRENAR',
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: victoria
+                        ? Colors.amber
+                        : Colors.green,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 13,
+                    ),
                   ),
                 ),
             ],
@@ -1087,62 +1281,315 @@ class _CombatePageState extends State<CombatePage>
       ],
     );
   }
-}class RivalPainter extends CustomPainter {
+}
+
+class RivalPainter extends CustomPainter {
   final bool atacando;
   final bool impactando;
-  final bool knockout;
+  final bool rivalCaido;
+  final double animacion;
+  final double progresoKo;
+  final Pose? pose;
+  final double anchoImagen;
+  final double altoImagen;
+  final bool espejo;
 
   RivalPainter({
     required this.atacando,
     required this.impactando,
-    required this.knockout,
+    required this.rivalCaido,
+    required this.animacion,
+    required this.progresoKo,
+    required this.pose,
+    required this.anchoImagen,
+    required this.altoImagen,
+    required this.espejo,
   });
+
+  Offset p(double x, double y) {
+    return Offset(x, -y);
+  }
+
+  void dibujarGuante(
+    Canvas canvas,
+    Offset centro,
+    double radio,
+    Color color,
+  ) {
+    final pintura = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final borde = Paint()
+      ..color = Colors.white.withOpacity(0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+
+    canvas.drawCircle(centro, radio, pintura);
+    canvas.drawCircle(centro, radio, borde);
+
+    final muneca = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(
+          centro.dx,
+          centro.dy + radio * 0.75,
+        ),
+        width: radio * 1.15,
+        height: radio * 0.65,
+      ),
+      Radius.circular(radio * 0.2),
+    );
+
+    canvas.drawRRect(muneca, pintura);
+    canvas.drawRRect(muneca, borde);
+
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: centro,
+        width: radio * 1.1,
+        height: radio * 0.8,
+      ),
+      math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..color = Colors.white.withOpacity(0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  void dibujarGuantesUsuario(Canvas canvas, Size size) {
+    final actual = pose;
+    if (actual == null ||
+        anchoImagen <= 0 ||
+        altoImagen <= 0) {
+      return;
+    }
+
+    final izquierda =
+        actual.landmarks[PoseLandmarkType.leftWrist];
+    final derecha =
+        actual.landmarks[PoseLandmarkType.rightWrist];
+
+    if (izquierda == null || derecha == null) return;
+
+    final escala = math.max(
+      size.width / anchoImagen,
+      size.height / altoImagen,
+    );
+
+    final desplazamientoX =
+        (size.width - anchoImagen * escala) / 2;
+
+    final desplazamientoY =
+        (size.height - altoImagen * escala) / 2;
+
+    Offset convertirPunto(PoseLandmark punto) {
+      double x = punto.x;
+
+      if (espejo) {
+        x = anchoImagen - x;
+      }
+
+      return Offset(
+        x * escala + desplazamientoX,
+        punto.y * escala + desplazamientoY,
+      );
+    }
+
+    final manoIzquierda = convertirPunto(izquierda);
+    final manoDerecha = convertirPunto(derecha);
+
+    if (izquierda.likelihood > 0.35) {
+      dibujarGuante(
+        canvas,
+        manoIzquierda,
+        18,
+        const Color(0xFFDB2929),
+      );
+    }
+
+    if (derecha.likelihood > 0.35) {
+      dibujarGuante(
+        canvas,
+        manoDerecha,
+        18,
+        const Color(0xFFDB2929),
+      );
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.height / 760;
-    final x = size.width * 0.50;
-    final y = size.height * 0.83;
+    dibujarGuantesUsuario(canvas, size);
 
-    final color = knockout
-        ? Colors.grey
-        : impactando
-            ? Colors.amber
-            : const Color(0xFFEA7444);
+    final escala = math.min(
+      size.width / 420,
+      size.height / 760,
+    );
 
-    final piel = Paint()..color = color;
+    final x = size.width * 0.72;
+    final y = size.height * 0.84;
 
-    final sombra = Paint()
-      ..color = Colors.black.withOpacity(0.3);
+    final balanceo = math.sin(
+      animacion * math.pi * 2,
+    );
 
-    final pantalon = Paint()
-      ..color = const Color(0xFF101C28);
+    final inclinacion = atacando ? -0.10 : balanceo * 0.025;
+
+    final caida = rivalCaido
+        ? Curves.easeInOutCubic.transform(
+            progresoKo.clamp(0.0, 1.0),
+          )
+        : 0.0;
+
+    canvas.save();
+
+    canvas.translate(x, y);
+    canvas.scale(escala, escala);
+
+    canvas.rotate(inclinacion - caida * 1.25);
+
+    canvas.translate(
+      balanceo * 5,
+      caida * 90,
+    );
+
+    final transparencia = rivalCaido
+        ? 0.62
+        : 0.52;
+
+    final piel = Paint()
+      ..color = (impactando
+              ? Colors.amber
+              : const Color(0xFFEA8A65))
+          .withOpacity(transparencia);
 
     final borde = Paint()
-      ..color = Colors.white.withOpacity(0.5)
+      ..color = Colors.white.withOpacity(0.55)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5 * s;
+      ..strokeWidth = 2;
 
-    Offset p(double dx, double dy) {
-      return Offset(x + dx * s, y - dy * s);
+    final sombra = Paint()
+      ..color = Colors.black.withOpacity(0.30);
+
+    final pantalon = Paint()
+      ..color = const Color(0xFF142337).withOpacity(0.85);
+
+    final guante = Paint()
+      ..color = const Color(0xFFDC202E).withOpacity(0.95);
+
+    final pierna = Paint()
+      ..color = piel.color
+      ..strokeWidth = 37
+      ..strokeCap = StrokeCap.round;
+
+    final bota = Paint()
+      ..color = const Color(0xFF111820)
+      ..strokeWidth = 39
+      ..strokeCap = StrokeCap.round;
+
+    Offset punto(double dx, double dy) {
+      return p(dx, dy);
     }
 
-    // Sombra del personaje.
     canvas.drawOval(
       Rect.fromCenter(
-        center: p(0, -5),
-        width: 220 * s,
-        height: 35 * s,
+        center: punto(0, 4),
+        width: 220,
+        height: 35,
       ),
       sombra,
+    );
+
+    // Piernas.
+    canvas.drawLine(
+      punto(-43, 155),
+      punto(-58, 48),
+      pierna,
+    );
+
+    canvas.drawLine(
+      punto(43, 155),
+      punto(58, 48),
+      pierna,
+    );
+
+    // Botas.
+    canvas.drawLine(
+      punto(-58, 48),
+      punto(-82, 18),
+      bota,
+    );
+
+    canvas.drawLine(
+      punto(58, 48),
+      punto(82, 18),
+      bota,
+    );
+
+    // Pantalón.
+    final shorts = Path()
+      ..moveTo(punto(-76, 245).dx, punto(-76, 245).dy)
+      ..lineTo(punto(76, 245).dx, punto(76, 245).dy)
+      ..lineTo(punto(100, 150).dx, punto(100, 150).dy)
+      ..lineTo(punto(15, 145).dx, punto(15, 145).dy)
+      ..lineTo(punto(0, 190).dx, punto(0, 190).dy)
+      ..lineTo(punto(-15, 145).dx, punto(-15, 145).dy)
+      ..lineTo(punto(-100, 150).dx, punto(-100, 150).dy)
+      ..close();
+
+    canvas.drawPath(shorts, pantalon);
+    canvas.drawPath(shorts, borde);
+
+    // Torso.
+    final torso = Path()
+      ..moveTo(punto(-100, 425).dx, punto(-100, 425).dy)
+      ..quadraticBezierTo(
+        punto(-145, 400).dx,
+        punto(-145, 400).dy,
+        punto(-125, 300).dx,
+        punto(-125, 300).dy,
+      )
+      ..lineTo(punto(-70, 235).dx, punto(-70, 235).dy)
+      ..lineTo(punto(70, 235).dx, punto(70, 235).dy)
+      ..lineTo(punto(125, 300).dx, punto(125, 300).dy)
+      ..quadraticBezierTo(
+        punto(145, 400).dx,
+        punto(145, 400).dy,
+        punto(100, 425).dx,
+        punto(100, 425).dy,
+      )
+      ..close();
+
+    canvas.drawPath(torso, piel);
+    canvas.drawPath(torso, borde);
+
+    // Abdomen.
+    canvas.drawLine(punto(-35, 345), punto(35, 345), borde);
+    canvas.drawLine(punto(-30, 300), punto(30, 300), borde);
+    canvas.drawLine(punto(0, 380), punto(0, 260), borde);
+
+    // Cuello.
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: punto(0, 455),
+        width: 40,
+        height: 55,
+      ),
+      piel,
     );
 
     // Cabeza.
     canvas.drawOval(
       Rect.fromCenter(
-        center: p(0, 515),
-        width: 90 * s,
-        height: 105 * s,
+        center: punto(
+          balanceo * 5,
+          515 + (atacando ? -12 : 0),
+        ),
+        width: 90,
+        height: 105,
       ),
       piel,
     );
@@ -1150,9 +1597,9 @@ class _CombatePageState extends State<CombatePage>
     // Pelo.
     canvas.drawArc(
       Rect.fromCenter(
-        center: p(0, 535),
-        width: 90 * s,
-        height: 105 * s,
+        center: punto(balanceo * 5, 535),
+        width: 90,
+        height: 105,
       ),
       math.pi,
       math.pi,
@@ -1161,161 +1608,133 @@ class _CombatePageState extends State<CombatePage>
     );
 
     // Ojos.
-    final ojo = Paint()..color = Colors.black;
+    final ojos = Paint()..color = Colors.black.withOpacity(0.8);
 
-    canvas.drawCircle(p(-19, 520), 5 * s, ojo);
-    canvas.drawCircle(p(19, 520), 5 * s, ojo);
+    canvas.drawCircle(punto(-19, 520), 5, ojos);
+    canvas.drawCircle(punto(19, 520), 5, ojos);
 
-    // Cuello.
-    canvas.drawRect(
-      Rect.fromCenter(
-        center: p(0, 455),
-        width: 40 * s,
-        height: 55 * s,
-      ),
-      piel,
-    );
-
-    // Torso musculoso.
-    final torso = Path()
-      ..moveTo(x - 100 * s, y - 425 * s)
-      ..quadraticBezierTo(
-        x - 145 * s,
-        y - 400 * s,
-        x - 125 * s,
-        y - 300 * s,
-      )
-      ..lineTo(x - 70 * s, y - 235 * s)
-      ..lineTo(x + 70 * s, y - 235 * s)
-      ..lineTo(x + 125 * s, y - 300 * s)
-      ..quadraticBezierTo(
-        x + 145 * s,
-        y - 400 * s,
-        x + 100 * s,
-        y - 425 * s,
-      )
-      ..close();
-
-    canvas.drawPath(torso, piel);
-    canvas.drawPath(torso, borde);
-
-    // Abdomen.
-    canvas.drawLine(p(-35, 345), p(35, 345), borde);
-    canvas.drawLine(p(-30, 300), p(30, 300), borde);
-    canvas.drawLine(p(0, 380), p(0, 260), borde);
-
-    // Shorts.
-    final shorts = Path()
-      ..moveTo(x - 75 * s, y - 245 * s)
-      ..lineTo(x + 75 * s, y - 245 * s)
-      ..lineTo(x + 100 * s, y - 150 * s)
-      ..lineTo(x + 15 * s, y - 145 * s)
-      ..lineTo(x, y - 190 * s)
-      ..lineTo(x - 15 * s, y - 145 * s)
-      ..lineTo(x - 100 * s, y - 150 * s)
-      ..close();
-
-    canvas.drawPath(shorts, pantalon);
-    canvas.drawPath(shorts, borde);
-
-    // Piernas.
-    final pierna = Paint()
-      ..color = piel.color
-      ..strokeWidth = 35 * s
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(p(-45, 155), p(-60, 45), pierna);
-    canvas.drawLine(p(45, 155), p(60, 45), pierna);
-
-    // Botas.
-    final botas = Paint()
-      ..color = Colors.black
-      ..strokeWidth = 40 * s
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(p(-60, 45), p(-80, 15), botas);
-    canvas.drawLine(p(60, 45), p(80, 15), botas);
-
-    // Brazos.
+    // Brazos y guardia.
     final brazo = Paint()
       ..color = piel.color
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 42;
 
-    brazo.strokeWidth = 45 * s;
-
-    canvas.drawLine(
-      p(-100, 420),
-      p(-125, 340),
-      brazo,
-    );
-
-    brazo.strokeWidth = 40 * s;
-
-    canvas.drawLine(
-      p(-125, 340),
-      p(-55, 395),
-      brazo,
-    );
-
-    brazo.strokeWidth = 45 * s;
-
-    canvas.drawLine(
-      p(100, 420),
-      p(125, 340),
-      brazo,
-    );
-
-    brazo.strokeWidth = 40 * s;
-
-    canvas.drawLine(
-      p(125, 340),
-      p(55, 395),
-      brazo,
-    );
-
-    // Guantes.
-    final guante = Paint()
-      ..color = Colors.redAccent;
+    final movimientoBrazo = balanceo * 9;
 
     if (atacando) {
-      canvas.drawCircle(p(-175, 390), 43 * s, guante);
-      canvas.drawCircle(p(55, 395), 35 * s, guante);
-
-      final brazoAtaque = Paint()
-        ..color = piel.color
-        ..strokeWidth = 35 * s
-        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        punto(100, 420),
+        punto(-165, 390),
+        brazo,
+      );
 
       canvas.drawLine(
-        p(100, 420),
-        p(-175, 390),
-        brazoAtaque,
+        punto(-100, 420),
+        punto(-125, 340),
+        brazo,
+      );
+
+      canvas.drawCircle(
+        punto(-175, 390),
+        40,
+        guante,
+      );
+
+      canvas.drawCircle(
+        punto(-175, 390),
+        40,
+        borde,
+      );
+
+      canvas.drawCircle(
+        punto(-55, 395),
+        35,
+        guante,
+      );
+
+      canvas.drawCircle(
+        punto(-55, 395),
+        35,
+        borde,
       );
     } else {
-      canvas.drawCircle(p(-55, 395), 35 * s, guante);
-      canvas.drawCircle(p(55, 395), 35 * s, guante);
+      canvas.drawLine(
+        punto(-100, 420),
+        punto(-125, 340 + movimientoBrazo),
+        brazo,
+      );
+
+      canvas.drawLine(
+        punto(-125, 340 + movimientoBrazo),
+        punto(-55, 395),
+        brazo,
+      );
+
+      canvas.drawLine(
+        punto(100, 420),
+        punto(125, 340 - movimientoBrazo),
+        brazo,
+      );
+
+      canvas.drawLine(
+        punto(125, 340 - movimientoBrazo),
+        punto(55, 395),
+        brazo,
+      );
+
+      canvas.drawCircle(
+        punto(-55, 395),
+        36,
+        guante,
+      );
+
+      canvas.drawCircle(
+        punto(-55, 395),
+        36,
+        borde,
+      );
+
+      canvas.drawCircle(
+        punto(55, 395),
+        36,
+        guante,
+      );
+
+      canvas.drawCircle(
+        punto(55, 395),
+        36,
+        borde,
+      );
     }
 
-    // Efecto de impacto.
+    // Destello cuando recibe un golpe.
     if (impactando) {
       final efecto = Paint()
-        ..color = Colors.amber
+        ..color = Colors.amber.withOpacity(0.8)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6 * s;
+        ..strokeWidth = 6;
 
-      canvas.drawCircle(p(0, 515), 75 * s, efecto);
-      canvas.drawCircle(p(0, 350), 100 * s, efecto);
+      canvas.drawCircle(punto(0, 515), 75, efecto);
+      canvas.drawCircle(punto(0, 350), 100, efecto);
     }
 
-    // Indicador de K.O.
-    if (knockout) {
+    canvas.restore();
+
+    // Texto de K.O. fuera del cuerpo.
+    if (rivalCaido) {
       final texto = TextPainter(
         text: const TextSpan(
           text: 'K.O.',
           style: TextStyle(
             color: Colors.redAccent,
-            fontSize: 45,
+            fontSize: 42,
             fontWeight: FontWeight.w900,
+            shadows: [
+              Shadow(
+                color: Colors.black,
+                blurRadius: 8,
+              ),
+            ],
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -1325,7 +1744,10 @@ class _CombatePageState extends State<CombatePage>
 
       texto.paint(
         canvas,
-        p(-texto.width / 2 / s, 600),
+        Offset(
+          size.width * 0.72 - texto.width / 2,
+          size.height * 0.35,
+        ),
       );
     }
   }
@@ -1334,6 +1756,12 @@ class _CombatePageState extends State<CombatePage>
   bool shouldRepaint(covariant RivalPainter oldDelegate) {
     return oldDelegate.atacando != atacando ||
         oldDelegate.impactando != impactando ||
-        oldDelegate.knockout != knockout;
+        oldDelegate.rivalCaido != rivalCaido ||
+        oldDelegate.animacion != animacion ||
+        oldDelegate.progresoKo != progresoKo ||
+        oldDelegate.pose != pose ||
+        oldDelegate.anchoImagen != anchoImagen ||
+        oldDelegate.altoImagen != altoImagen ||
+        oldDelegate.espejo != espejo;
   }
 }
