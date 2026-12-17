@@ -1,13 +1,15 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:camera/camera.dart';
 
-void main() {
-  runApp(const BoxeoLibre());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const BoxeoLibreApp());
 }
 
-class BoxeoLibre extends StatelessWidget {
-  const BoxeoLibre({super.key});
+class BoxeoLibreApp extends StatelessWidget {
+  const BoxeoLibreApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -29,62 +31,10 @@ class BoxeoLibre extends StatelessWidget {
 class Inicio extends StatelessWidget {
   const Inicio({super.key});
 
-  final List<Map<String, dynamic>> entrenamientos = const [
-    {
-      'nombre': 'VELOCIDAD',
-      'descripcion': 'Reflejos, rapidez y explosividad',
-      'icono': Icons.flash_on,
-      'color': Colors.orange,
-      'ejercicios': [
-        'Jab rápido',
-        'Jab y cross',
-        'Combinaciones explosivas',
-        'Golpes al aire a máxima velocidad',
-      ]
-    },
-    {
-      'nombre': 'CARDIO',
-      'descripcion': 'Resistencia y capacidad pulmonar',
-      'icono': Icons.favorite,
-      'color': Colors.red,
-      'ejercicios': [
-        'Saltar la soga',
-        'Boxeo sin pausa',
-        'Desplazamientos rápidos',
-        'Round de resistencia',
-      ]
-    },
-    {
-      'nombre': 'TÉCNICA',
-      'descripcion': 'Golpes, postura y combinaciones',
-      'icono': Icons.sports_martial_arts,
-      'color': Colors.blue,
-      'ejercicios': [
-        'Guardia y postura',
-        'Jab y cross',
-        'Hook y uppercut',
-        'Combinaciones técnicas',
-      ]
-    },
-    {
-      'nombre': 'DEFENSA',
-      'descripcion': 'Esquivas, bloqueos y movimientos',
-      'icono': Icons.shield,
-      'color': Colors.green,
-      'ejercicios': [
-        'Bloqueo alto',
-        'Esquiva lateral',
-        'Movimiento de cintura',
-        'Contraataque y desplazamiento',
-      ]
-    },
-  ];
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.red,
         title: const Text(
           'BOXEO LIBRE',
           style: TextStyle(
@@ -92,250 +42,200 @@ class Inicio extends StatelessWidget {
             letterSpacing: 2,
           ),
         ),
+        backgroundColor: Colors.red,
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'ENTRENÁ COMO UN CAMPEÓN',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.bold,
-              ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'ENTRENÁ. SUPERATE. DEFENDETE.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Tu cuerpo. Tu disciplina. Tu progreso.',
-              style: TextStyle(color: Colors.white60),
+          ),
+          const SizedBox(height: 25),
+          menu(context, 'ENTRENAMIENTO DE BOXEO',
+              Icons.sports_mma, Colors.red, 'Boxeo'),
+          menu(context, 'VELOCIDAD Y REFLEJOS',
+              Icons.flash_on, Colors.orange, 'Velocidad'),
+          menu(context, 'CARDIO Y RESISTENCIA',
+              Icons.favorite, Colors.green, 'Cardio'),
+          menu(context, 'TÉCNICA Y COMBINACIONES',
+              Icons.sports, Colors.blue, 'Tecnica'),
+          menu(context, 'DEFENSA Y ESQUIVES',
+              Icons.shield, Colors.purple, 'Defensa'),
+          menu(context, 'CÁMARA Y PRÁCTICA',
+              Icons.camera_alt, Colors.teal, 'Camara'),
+          const SizedBox(height: 20),
+          const Text(
+            'Boxeo Libre - Entrenamiento para todos',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget menu(BuildContext context, String texto, IconData icono,
+      Color color, String modo) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SizedBox(
+        height: 65,
+        child: ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(height: 25),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Colors.red, Color(0xFF620000)],
-                ),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'ENTRENAMIENTO LIBRE',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text('Elegí tu intensidad y empezá a entrenar.'),
-                  const SizedBox(height: 18),
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const Cronometro(),
-                        ),
-                      );
-                    },
-                    child: const Text('COMENZAR ROUND'),
-                  ),
-                ],
-              ),
+          ),
+          icon: Icon(icono, size: 28),
+          label: Text(
+            texto,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
             ),
-            const SizedBox(height: 25),
-            const Text(
-              'MODOS DE ENTRENAMIENTO',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
+          ),
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => Entrenamiento(modo: modo),
               ),
-            ),
-            const SizedBox(height: 15),
-            ...entrenamientos.map((e) {
-              return Card(
-                color: const Color(0xFF202020),
-                margin: const EdgeInsets.only(bottom: 12),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.all(15),
-                  leading: Icon(
-                    e['icono'],
-                    color: e['color'],
-                    size: 35,
-                  ),
-                  title: Text(
-                    e['nombre'],
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(e['descripcion']),
-                  ),
-                  trailing: const Icon(Icons.arrow_forward_ios),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => Rutina(
-                          nombre: e['nombre'],
-                          ejercicios: e['ejercicios'],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            }),
-            const SizedBox(height: 20),
-            const Center(
-              child: Text(
-                'BOXEO LIBRE • DISCIPLINA Y SUPERACIÓN',
-                style: TextStyle(color: Colors.white38),
-              ),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class Rutina extends StatelessWidget {
-  final String nombre;
-  final List<String> ejercicios;
+class Entrenamiento extends StatefulWidget {
+  final String modo;
 
-  const Rutina({
-    super.key,
-    required this.nombre,
-    required this.ejercicios,
-  });
+  const Entrenamiento({super.key, required this.modo});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(nombre),
-        backgroundColor: Colors.red,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'TU PLAN DE ENTRENAMIENTO',
-            style: const TextStyle(
-              fontSize: 23,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 20),
-          ...ejercicios.asMap().entries.map((e) {
-            return Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.red,
-                  child: Text('${e.key + 1}'),
-                ),
-                title: Text(e.value),
-                subtitle: const Text('Realizá el ejercicio a tu ritmo'),
-              ),
-            );
-          }),
-          const SizedBox(height: 20),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              padding: const EdgeInsets.all(18),
-            ),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const Cronometro(),
-                ),
-              );
-            },
-            child: const Text('INICIAR ENTRENAMIENTO'),
-          ),
-        ],
-      ),
-    );
-  }
+  State<Entrenamiento> createState() => _EntrenamientoState();
 }
 
-class Cronometro extends StatefulWidget {
-  const Cronometro({super.key});
-
-  @override
-  State<Cronometro> createState() => _CronometroState();
-}
-
-class _CronometroState extends State<Cronometro> {
-  Timer? timer;
+class _EntrenamientoState extends State<Entrenamiento> {
   int segundos = 180;
-  int round = 1;
-  bool iniciado = false;
-  bool descanso = false;
+  int golpes = 0;
+  bool activo = false;
+  Timer? reloj;
+  CameraController? camara;
+  String instruccion = 'Preparado para entrenar';
 
-  void comenzar() {
-    if (iniciado) return;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.modo == 'Camara') {
+      iniciarCamara();
+    }
+  }
 
-    iniciado = true;
+  Future<void> iniciarCamara() async {
+    try {
+      final lista = await availableCameras();
 
-    timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (segundos > 0) {
+      if (lista.isEmpty) {
+        setState(() {
+          instruccion = 'No se encontró una cámara';
+        });
+        return;
+      }
+
+      final frontal = lista.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => lista.first,
+      );
+
+      camara = CameraController(
+        frontal,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+
+      await camara!.initialize();
+
+      if (mounted) {
+        setState(() {
+          instruccion = 'Cámara lista. Practicá tus movimientos';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          instruccion = 'No se pudo iniciar la cámara';
+        });
+      }
+    }
+  }
+
+  void iniciarReloj() {
+    reloj?.cancel();
+
+    setState(() {
+      activo = true;
+    });
+
+    reloj = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (segundos <= 0) {
+        timer.cancel();
+        setState(() {
+          activo = false;
+          instruccion = '¡Round terminado!';
+        });
+      } else {
         setState(() {
           segundos--;
         });
-      } else {
-        t.cancel();
-        setState(() {
-          iniciado = false;
-        });
       }
     });
+  }
 
-    setState(() {});
+  void pausar() {
+    reloj?.cancel();
+    setState(() {
+      activo = false;
+    });
   }
 
   void reiniciar() {
-    timer?.cancel();
-
+    reloj?.cancel();
     setState(() {
-      segundos = descanso ? 60 : 180;
-      iniciado = false;
-    });
-  }
-
-  void siguienteRound() {
-    timer?.cancel();
-
-    setState(() {
-      round++;
-      descanso = false;
       segundos = 180;
-      iniciado = false;
+      golpes = 0;
+      activo = false;
+      instruccion = 'Preparado para entrenar';
     });
   }
 
-  String formato() {
+  void movimiento(String nombre) {
+    setState(() {
+      golpes++;
+      instruccion = nombre;
+    });
+  }
+
+  String formatoTiempo() {
     final minutos = segundos ~/ 60;
     final resto = segundos % 60;
-
     return '${minutos.toString().padLeft(2, '0')}:'
         '${resto.toString().padLeft(2, '0')}';
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    reloj?.cancel();
+    camara?.dispose();
     super.dispose();
   }
 
@@ -343,72 +243,146 @@ class _CronometroState extends State<Cronometro> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ROUND DE BOXEO'),
+        title: Text(widget.modo.toUpperCase()),
         backgroundColor: Colors.red,
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(25),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                descanso ? 'DESCANSO' : 'ROUND $round',
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.modo == 'Camara')
+            Container(
+              height: 300,
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.red, width: 3),
+                borderRadius: BorderRadius.circular(15),
               ),
-              const SizedBox(height: 30),
-              Container(
-                width: 250,
-                height: 250,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: descanso ? Colors.orange : Colors.red,
-                    width: 8,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    formato(),
-                    style: const TextStyle(
-                      fontSize: 55,
-                      fontWeight: FontWeight.bold,
+              clipBehavior: Clip.hardEdge,
+              child: camara != null &&
+                      camara!.value.isInitialized
+                  ? CameraPreview(camara!)
+                  : const Center(
+                      child: CircularProgressIndicator(),
                     ),
+            ),
+
+          const SizedBox(height: 20),
+
+          Text(
+            widget.modo == 'Cardio'
+                ? 'CARDIO Y RESISTENCIA'
+                : 'ROUND DE ENTRENAMIENTO',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.red.shade900,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Column(
+              children: [
+                const Text('TIEMPO DEL ROUND'),
+                Text(
+                  formatoTiempo(),
+                  style: const TextStyle(
+                    fontSize: 50,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-              const SizedBox(height: 30),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  minimumSize: const Size(220, 55),
+                Text('Movimientos registrados: $golpes'),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          Text(
+            instruccion,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 18,
+              color: Colors.orange,
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: activo ? pausar : iniciarReloj,
+                  child: Text(activo ? 'PAUSAR' : 'COMENZAR'),
                 ),
-                onPressed: comenzar,
-                child: Text(iniciado ? 'ROUND EN CURSO' : 'COMENZAR'),
               ),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: reiniciar,
-                child: const Text('REINICIAR'),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: siguienteRound,
-                child: const Text('SIGUIENTE ROUND'),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Entrená con responsabilidad y respetá tus descansos.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white60),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: reiniciar,
+                  child: const Text('REINICIAR'),
+                ),
               ),
             ],
           ),
+
+          const SizedBox(height: 20),
+
+          const Text(
+            'PRÁCTICA DE MOVIMIENTOS',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
+            children: [
+              botonMovimiento('JAB', 'Jab'),
+              botonMovimiento('CROSS', 'Cross'),
+              botonMovimiento('GANCHO', 'Gancho'),
+              botonMovimiento('ESQUIVE', 'Esquive'),
+              botonMovimiento('GUARDIA', 'Guardia'),
+              botonMovimiento('DESPLAZAMIENTO', 'Pies'),
+            ],
+          ),
+
+          const SizedBox(height: 20),
+
+          const Text(
+            'Entrená con espacio libre y cuidá tus articulaciones.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget botonMovimiento(String texto, String accion) {
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.red,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 15,
         ),
       ),
+      onPressed: () => movimiento(accion),
+      child: Text(texto),
     );
   }
 }
