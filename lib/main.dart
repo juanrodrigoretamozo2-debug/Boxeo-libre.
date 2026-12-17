@@ -8,6 +8,9 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+extension PoseLandmarkPosition on PoseLandmark {
+  Offset get position => Offset(x, y);
+}
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BoxeoLibreApp());
