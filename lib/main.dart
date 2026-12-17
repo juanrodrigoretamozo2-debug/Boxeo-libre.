@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 
-// Compatibilidad con ML Kit 0.14.0: los puntos tienen coordenadas x e y.
 extension PoseLandmarkPosition on PoseLandmark {
   Offset get position => Offset(x, y);
 }
@@ -63,7 +62,9 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   bool _iniciando = true;
   bool _procesando = false;
   bool _entrenando = false;
-  bool _rivalActivo = false;
+  bool _rivalAtacando = false;
+  bool _rivalImpactando = false;
+  bool _knockout = false;
 
   String _mensaje = 'Preparando cámara...';
   String _movimientoActual = 'Ubicate frente a la cámara';
@@ -71,19 +72,24 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   int _puntos = 0;
   int _aciertos = 0;
   int _intentos = 0;
+  int _golpesRecibidos = 0;
+
+  static const int _maximoGolpes = 3;
 
   EstadoPosicion _estado = EstadoPosicion.rojo;
   DateTime? _inicioVerde;
   DateTime? _ultimoMovimiento;
-  DateTime? _inicioImpacto;
 
   Pose? _ultimaPose;
+
   int _anchoImagen = 1;
   int _altoImagen = 1;
   int _indiceMovimiento = 0;
 
   Timer? _temporizadorReintento;
-  Timer? _temporizadorRival;
+  Timer? _temporizadorAtaque;
+  Timer? _temporizadorImpacto;
+  Timer? _temporizadorAnimacion;
 
   final List<Movimiento> _movimientos = const [
     Movimiento('JAB', 'Jab'),
@@ -92,7 +98,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
     Movimiento('UPPERCUT', 'Uppercut'),
     Movimiento('GUARDIA', 'Guardia'),
     Movimiento('ESQUIVA', 'Esquiva'),
-    Movimiento('AGÁCHATE', 'Agáchate'),
+    Movimiento('AGÁCHATE', 'A-gá-cha-te'),
   ];
 
   @override
@@ -112,8 +118,8 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
 
   Future<void> _configurarVoz() async {
     try {
-      await _tts.setLanguage('es-AR');
-      await _tts.setSpeechRate(0.43);
+      await _tts.setLanguage('es-ES');
+      await _tts.setSpeechRate(0.36);
       await _tts.setPitch(1.0);
       await _tts.awaitSpeakCompletion(true);
     } catch (_) {}
@@ -131,7 +137,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       final camaras = await availableCameras();
 
       if (camaras.isEmpty) {
-        throw Exception('No se encontró una cámara');
+        throw Exception('No se encontró cámara');
       }
 
       CameraDescription elegida = camaras.first;
@@ -158,7 +164,10 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       }
 
       _camera = controller;
+
       await controller.startImageStream(_analizarImagen);
+
+      if (!mounted) return;
 
       setState(() {
         _iniciando = false;
@@ -166,7 +175,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       });
 
       await _hablar('Ubicate frente a la cámara');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
@@ -192,6 +201,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       for (int x = 0; x < width; x++) {
         final pixel = y * yPlane.bytesPerRow +
             x * (yPlane.bytesPerPixel ?? 1);
+
         salida[destino++] = yPlane.bytes[pixel];
       }
     }
@@ -200,6 +210,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       for (int x = 0; x < width ~/ 2; x++) {
         final pixelU = y * uPlane.bytesPerRow +
             x * (uPlane.bytesPerPixel ?? 1);
+
         final pixelV = y * vPlane.bytesPerRow +
             x * (vPlane.bytesPerPixel ?? 1);
 
@@ -217,15 +228,19 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
     _procesando = true;
 
     try {
-      _anchoImagen = image.width;
-      _altoImagen = image.height;
-
-      final bytes = _convertirANv21(image);
-
       final rotacion = InputImageRotationValue.fromRawValue(
             _camera!.description.sensorOrientation,
           ) ??
           InputImageRotation.rotation0deg;
+
+      final gira =
+          rotacion == InputImageRotation.rotation90deg ||
+          rotacion == InputImageRotation.rotation270deg;
+
+      _anchoImagen = gira ? image.height : image.width;
+      _altoImagen = gira ? image.width : image.height;
+
+      final bytes = _convertirANv21(image);
 
       final input = InputImage.fromBytes(
         bytes: bytes,
@@ -250,18 +265,17 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
 
         _actualizarPosicion(pose);
 
-        if (_entrenando) {
+        if (_entrenando && !_knockout) {
           _detectarMovimiento(pose);
         }
-
-        if (mounted) setState(() {});
       } else {
         _ultimaPose = null;
         _actualizarEstado(EstadoPosicion.rojo);
-        if (mounted) setState(() {});
       }
+
+      if (mounted) setState(() {});
     } catch (_) {
-      // Se continúa analizando el siguiente cuadro.
+      // Se ignora el cuadro defectuoso y se continúa.
     } finally {
       _procesando = false;
     }
@@ -304,11 +318,8 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
         p.dy > margenY &&
         p.dy < _altoImagen - margenY);
 
-    final anchoHombros =
-        (hombroI.x - hombroD.x).abs();
-
-    final alturaCaderas =
-        (caderaI.y + caderaD.y) / 2;
+    final anchoHombros = (hombroI.x - hombroD.x).abs();
+    final alturaCaderas = (caderaI.y + caderaD.y) / 2;
 
     final proporcionCorrecta =
         anchoHombros > _anchoImagen * 0.16 &&
@@ -338,7 +349,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       if (mounted) setState(() {});
     }
 
-    if (!_entrenando && nuevo == EstadoPosicion.verde) {
+    if (!_entrenando && !_knockout && nuevo == EstadoPosicion.verde) {
       _inicioVerde ??= DateTime.now();
 
       final segundos =
@@ -351,24 +362,24 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   }
 
   Future<void> _comenzarEntrenamiento() async {
-    if (_entrenando || !mounted) return;
+    if (_entrenando || _knockout || !mounted) return;
 
     setState(() {
       _entrenando = true;
       _mensaje = '¡Entrenamiento iniciado!';
+      _golpesRecibidos = 0;
     });
 
-    await _hablar('¡Comenzamos! Preparado');
+    await _hablar('¡Comenzamos! Preparado. Mantené la guardia');
 
-    await Future.delayed(const Duration(milliseconds: 700));
+    if (!mounted || !_entrenando) return;
 
-    if (mounted && _entrenando) {
-      _nuevoMovimiento();
-    }
+    _nuevoMovimiento();
+    _programarAtaquesRival();
   }
 
   void _nuevoMovimiento() {
-    if (!_entrenando || !mounted) return;
+    if (!_entrenando || _knockout || !mounted) return;
 
     _temporizadorReintento?.cancel();
 
@@ -379,32 +390,100 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
 
     setState(() {
       _movimientoActual = movimiento.nombre;
-      _mensaje = '¡Vamos! ${movimiento.nombre}';
+      _mensaje = 'MANTENÉ LA GUARDIA';
       _intentos++;
     });
 
     _hablar(movimiento.voz);
 
     _temporizadorReintento = Timer(
-      const Duration(seconds: 6),
-      () {
-        if (!_entrenando || !mounted) return;
-
-        setState(() {
-          _mensaje = 'REPETIR MOVIMIENTO: ${movimiento.nombre}';
-        });
-
-        _hablar('Repetir movimiento. ${movimiento.voz}');
-
-        _temporizadorReintento = Timer(
-          const Duration(seconds: 4),
-          _nuevoMovimiento,
-        );
-      },
+      const Duration(seconds: 7),
+      _repetirMovimiento,
     );
   }
 
+  void _repetirMovimiento() {
+    if (!_entrenando || _knockout || !mounted) return;
+
+    setState(() {
+      _mensaje = 'REPETIR MOVIMIENTO';
+    });
+
+    _hablar('Repetir movimiento');
+
+    _temporizadorReintento = Timer(
+      const Duration(seconds: 4),
+      _repetirMovimiento,
+    );
+  }
+
+  bool _manosCercaDeCara(Pose pose) {
+    final nariz = _punto(pose, PoseLandmarkType.nose);
+    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
+    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
+    final munecaI = _punto(pose, PoseLandmarkType.leftWrist);
+    final munecaD = _punto(pose, PoseLandmarkType.rightWrist);
+
+    if (nariz == null ||
+        hombroI == null ||
+        hombroD == null ||
+        munecaI == null ||
+        munecaD == null) {
+      return false;
+    }
+
+    final distanciaI =
+        (munecaI.position - nariz.position).distance;
+    final distanciaD =
+        (munecaD.position - nariz.position).distance;
+
+    final limite = _altoImagen * 0.32;
+
+    final manoIArriba =
+        munecaI.y < hombroI.y + _altoImagen * 0.08;
+    final manoDArriba =
+        munecaD.y < hombroD.y + _altoImagen * 0.08;
+
+    return distanciaI < limite &&
+        distanciaD < limite &&
+        manoIArriba &&
+        manoDArriba;
+  }
+
+  bool _guardiaParaGolpear(Pose pose) {
+    final nariz = _punto(pose, PoseLandmarkType.nose);
+    final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
+    final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
+    final munecaI = _punto(pose, PoseLandmarkType.leftWrist);
+    final munecaD = _punto(pose, PoseLandmarkType.rightWrist);
+
+    if (nariz == null ||
+        hombroI == null ||
+        hombroD == null ||
+        munecaI == null ||
+        munecaD == null) {
+      return false;
+    }
+
+    final distanciaI =
+        (munecaI.position - nariz.position).distance;
+    final distanciaD =
+        (munecaD.position - nariz.position).distance;
+
+    final unaManoProtege =
+        distanciaI < _altoImagen * 0.32 ||
+        distanciaD < _altoImagen * 0.32;
+
+    final ambasArriba =
+        munecaI.y < hombroI.y + _altoImagen * 0.16 &&
+        munecaD.y < hombroD.y + _altoImagen * 0.16;
+
+    return unaManoProtege && ambasArriba;
+  }
+
   void _detectarMovimiento(Pose pose) {
+    if (_knockout || !_entrenando) return;
+
     final nariz = _punto(pose, PoseLandmarkType.nose);
     final hombroI = _punto(pose, PoseLandmarkType.leftShoulder);
     final hombroD = _punto(pose, PoseLandmarkType.rightShoulder);
@@ -421,55 +500,57 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       return;
     }
 
+    final movimiento = _movimientos[_indiceMovimiento].nombre;
+
+    final guardiaCompleta = _manosCercaDeCara(pose);
+    final guardiaDeGolpe = _guardiaParaGolpear(pose);
+
+    final centroHombros = (hombroI.y + hombroD.y) / 2;
+
     final distanciaManoI =
         (munecaI.position - hombroI.position).distance;
-
     final distanciaManoD =
         (munecaD.position - hombroD.position).distance;
 
-    final manoCercaCara =
-        (munecaI.position - nariz.position).distance <
-                _altoImagen * 0.23 ||
-            (munecaD.position - nariz.position).distance <
-                _altoImagen * 0.23;
-
     final golpeExtendido =
         distanciaManoI > _anchoImagen * 0.19 ||
-            distanciaManoD > _anchoImagen * 0.19;
-
-    final centroHombros =
-        (hombroI.y + hombroD.y) / 2;
+        distanciaManoD > _anchoImagen * 0.19;
 
     final cabezaBaja =
         nariz.y > centroHombros + _altoImagen * 0.10;
 
     final manoArriba =
-        munecaI.y < hombroI.y - _altoImagen * 0.13 ||
-            munecaD.y < hombroD.y - _altoImagen * 0.13;
-
-    final movimiento = _movimientos[_indiceMovimiento].nombre;
+        munecaI.y < hombroI.y - _altoImagen * 0.10 ||
+        munecaD.y < hombroD.y - _altoImagen * 0.10;
 
     bool detectado = false;
 
     switch (movimiento) {
       case 'JAB':
       case 'CROSS':
-        detectado = golpeExtendido;
+        detectado = guardiaDeGolpe && golpeExtendido;
         break;
+
       case 'GANCHO':
-        detectado = golpeExtendido && (codoI != null || codoD != null);
+        detectado = guardiaDeGolpe &&
+            golpeExtendido &&
+            (codoI != null || codoD != null);
         break;
+
       case 'UPPERCUT':
-        detectado = manoArriba;
+        detectado = guardiaDeGolpe && manoArriba;
         break;
+
       case 'GUARDIA':
-        detectado = manoCercaCara;
+        detectado = guardiaCompleta;
         break;
+
       case 'ESQUIVA':
-        detectado = cabezaBaja || manoCercaCara;
+        detectado = guardiaCompleta && cabezaBaja;
         break;
+
       case 'AGÁCHATE':
-        detectado = cabezaBaja;
+        detectado = guardiaCompleta && cabezaBaja;
         break;
     }
 
@@ -485,7 +566,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   }
 
   void _movimientoCorrecto() {
-    if (!mounted) return;
+    if (!mounted || !_entrenando || _knockout) return;
 
     _temporizadorReintento?.cancel();
 
@@ -493,37 +574,146 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       _puntos += 10;
       _aciertos++;
       _mensaje = '+10 PUNTOS';
-      _rivalActivo = true;
-      _inicioImpacto = DateTime.now();
     });
 
-    _hablar('¡Muy bien! Diez puntos');
-
-    _temporizadorRival?.cancel();
-    _temporizadorRival = Timer(
-      const Duration(milliseconds: 900),
-      () {
-        if (mounted) {
-          setState(() {
-            _rivalActivo = false;
-          });
-        }
-      },
-    );
+    _hablar('Muy bien');
 
     _temporizadorReintento = Timer(
-      const Duration(milliseconds: 1200),
+      const Duration(milliseconds: 1100),
       () {
-        if (mounted && _entrenando) {
+        if (mounted && _entrenando && !_knockout) {
           _nuevoMovimiento();
         }
       },
     );
   }
 
+  void _programarAtaquesRival() {
+    _temporizadorAtaque?.cancel();
+
+    _temporizadorAtaque = Timer.periodic(
+      const Duration(seconds: 7),
+      (_) => _iniciarAtaqueRival(),
+    );
+  }
+
+  void _iniciarAtaqueRival() {
+    if (!mounted ||
+        !_entrenando ||
+        _knockout ||
+        _rivalAtacando) {
+      return;
+    }
+
+    setState(() {
+      _rivalAtacando = true;
+      _rivalImpactando = false;
+      _mensaje = '¡CUIDÁ TU GUARDIA!';
+    });
+
+    _temporizadorImpacto?.cancel();
+
+    _temporizadorImpacto = Timer(
+      const Duration(milliseconds: 1000),
+      _resolverAtaqueRival,
+    );
+  }
+
+  void _resolverAtaqueRival() {
+    if (!mounted || !_entrenando || _knockout) return;
+
+    final pose = _ultimaPose;
+    final bloqueo =
+        pose != null && _manosCercaDeCara(pose);
+
+    setState(() {
+      _rivalImpactando = true;
+
+      if (bloqueo) {
+        _mensaje = '¡GOLPE BLOQUEADO!';
+      } else {
+        _golpesRecibidos++;
+        _puntos = math.max(0, _puntos - 15);
+        _mensaje = '-15 PUNTOS';
+      }
+    });
+
+    if (bloqueo) {
+      _hablar('Bien. Bloqueaste el golpe');
+    } else {
+      _hablar('Golpe recibido');
+    }
+
+    if (_golpesRecibidos >= _maximoGolpes) {
+      _temporizadorImpacto = Timer(
+        const Duration(milliseconds: 500),
+        _finalizarPorKnockout,
+      );
+      return;
+    }
+
+    _temporizadorImpacto = Timer(
+      const Duration(milliseconds: 700),
+      () {
+        if (!mounted) return;
+
+        setState(() {
+          _rivalAtacando = false;
+          _rivalImpactando = false;
+          if (_entrenando && !_knockout) {
+            _mensaje = 'MANTENÉ LA GUARDIA';
+          }
+        });
+      },
+    );
+  }
+
+  Future<void> _finalizarPorKnockout() async {
+    if (!mounted || _knockout) return;
+
+    _temporizadorAtaque?.cancel();
+    _temporizadorImpacto?.cancel();
+    _temporizadorReintento?.cancel();
+
+    setState(() {
+      _knockout = true;
+      _entrenando = false;
+      _rivalAtacando = false;
+      _rivalImpactando = false;
+      _mensaje = 'PERDISTE POR KNOCKOUT';
+    });
+
+    await _hablar(
+      'Perdiste por knockout. La próxima no bajes la guardia',
+    );
+  }
+
+  void _reiniciarPartida() {
+    _temporizadorAtaque?.cancel();
+    _temporizadorImpacto?.cancel();
+    _temporizadorReintento?.cancel();
+
+    setState(() {
+      _knockout = false;
+      _entrenando = false;
+      _rivalAtacando = false;
+      _rivalImpactando = false;
+      _golpesRecibidos = 0;
+      _puntos = 0;
+      _aciertos = 0;
+      _intentos = 0;
+      _ultimoMovimiento = null;
+      _mensaje = 'Ubicate frente a la cámara';
+      _movimientoActual = 'Ubicate frente a la cámara';
+    });
+
+    _hablar('Nueva partida. Prepará tu guardia');
+  }
+
   void _detenerEntrenamiento() {
     _temporizadorReintento?.cancel();
-    _temporizadorRival?.cancel();
+    _temporizadorAtaque?.cancel();
+    _temporizadorImpacto?.cancel();
 
     setState(() {
       _entrenando = false;
@@ -531,7 +721,8 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
       _estado = EstadoPosicion.rojo;
       _mensaje = 'Entrenamiento detenido';
       _movimientoActual = 'Ubicate frente a la cámara';
-      _rivalActivo = false;
+      _rivalAtacando = false;
+      _rivalImpactando = false;
     });
 
     _hablar('Entrenamiento detenido');
@@ -541,6 +732,7 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      _temporizadorAtaque?.cancel();
       _camera?.dispose();
       _camera = null;
     } else if (state == AppLifecycleState.resumed && mounted) {
@@ -551,11 +743,16 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+
     _temporizadorReintento?.cancel();
-    _temporizadorRival?.cancel();
+    _temporizadorAtaque?.cancel();
+    _temporizadorImpacto?.cancel();
+    _temporizadorAnimacion?.cancel();
+
     _camera?.dispose();
     _detector.close();
     _tts.stop();
+
     super.dispose();
   }
 
@@ -595,7 +792,9 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
             if (camera != null && camera.value.isInitialized)
               CameraPreview(camera)
             else
-              const ColoredBox(color: Color(0xFF101722)),
+              const ColoredBox(
+                color: Color(0xFF101722),
+              ),
 
             if (_ultimaPose != null)
               CustomPaint(
@@ -619,7 +818,10 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
               width: 125,
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: RivalPainter(activo: _rivalActivo),
+                  painter: RivalPainter(
+                    atacando: _rivalAtacando,
+                    impactando: _rivalImpactando,
+                  ),
                 ),
               ),
             ),
@@ -646,9 +848,11 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.65),
+                      color: Colors.black.withOpacity(0.75),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.greenAccent),
+                      border: Border.all(
+                        color: Colors.greenAccent,
+                      ),
                     ),
                     child: Text(
                       '$_puntos PTS',
@@ -677,19 +881,27 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
                       fontWeight: FontWeight.w900,
                       fontSize: 17,
                       shadows: const [
-                        Shadow(color: Colors.black, blurRadius: 8),
+                        Shadow(
+                          color: Colors.black,
+                          blurRadius: 8,
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 5),
-                  if (!_entrenando && _estado == EstadoPosicion.verde)
+                  if (!_entrenando &&
+                      !_knockout &&
+                      _estado == EstadoPosicion.verde)
                     const Text(
                       'Mantené la posición durante 3 segundos',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         shadows: [
-                          Shadow(color: Colors.black, blurRadius: 6),
+                          Shadow(
+                            color: Colors.black,
+                            blurRadius: 6,
+                          ),
                         ],
                       ),
                     ),
@@ -700,18 +912,27 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
             Positioned(
               left: 15,
               right: 15,
-              bottom: 100,
+              bottom: 105,
               child: Column(
                 children: [
                   Text(
-                    _entrenando ? _movimientoActual : _mensaje,
+                    _knockout
+                        ? 'KNOCKOUT'
+                        : (_entrenando
+                            ? _movimientoActual
+                            : _mensaje),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 29,
                       fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(color: Colors.black, blurRadius: 10),
+                      color: _knockout
+                          ? Colors.redAccent
+                          : Colors.white,
+                      shadows: const [
+                        Shadow(
+                          color: Colors.black,
+                          blurRadius: 10,
+                        ),
                       ],
                     ),
                   ),
@@ -724,8 +945,20 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       shadows: [
-                        Shadow(color: Colors.black, blurRadius: 8),
+                        Shadow(
+                          color: Colors.black,
+                          blurRadius: 8,
+                        ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'GOLPES RECIBIDOS: $_golpesRecibidos / $_maximoGolpes',
+                    style: const TextStyle(
+                      color: Colors.orangeAccent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -738,30 +971,45 @@ class _EntrenamientoPageState extends State<EntrenamientoPage>
               right: 15,
               child: Row(
                 children: [
-                  Expanded(child: _dato('ACIERTOS', '$_aciertos')),
-                  const SizedBox(width: 8),
-                  Expanded(child: _dato('INTENTOS', '$_intentos')),
-                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _dato('ACIERTOS', '$_aciertos'),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _dato('INTENTOS', '$_intentos'),
+                  ),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _entrenando
-                            ? Colors.redAccent
-                            : Colors.green,
+                        backgroundColor: _knockout
+                            ? Colors.orange
+                            : (_entrenando
+                                ? Colors.redAccent
+                                : Colors.green),
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 15,
+                        ),
                       ),
                       onPressed: _iniciando
                           ? null
-                          : (_entrenando
-                              ? _detenerEntrenamiento
-                              : (_estado == EstadoPosicion.verde
-                                  ? _comenzarEntrenamiento
-                                  : null)),
+                          : (_knockout
+                              ? _reiniciarPartida
+                              : (_entrenando
+                                  ? _detenerEntrenamiento
+                                  : (_estado == EstadoPosicion.verde
+                                      ? _comenzarEntrenamiento
+                                      : null))),
                       child: Text(
-                        _entrenando ? 'DETENER' : 'ENTRENAR',
+                        _knockout
+                            ? 'REINICIAR'
+                            : (_entrenando
+                                ? 'DETENER'
+                                : 'ENTRENAR'),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
+                          fontSize: 12,
                         ),
                       ),
                     ),
@@ -871,17 +1119,25 @@ class EsqueletoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final puntos = pose.landmarks;
 
-    final escalaX = size.width / anchoImagen;
-    final escalaY = size.height / altoImagen;
+    final escala = math.max(
+      size.width / anchoImagen,
+      size.height / altoImagen,
+    );
+
+    final imagenAncho = anchoImagen * escala;
+    final imagenAlto = altoImagen * escala;
+
+    final desplazamientoX = (size.width - imagenAncho) / 2;
+    final desplazamientoY = (size.height - imagenAlto) / 2;
 
     Offset? punto(PoseLandmarkType tipo) {
       final p = puntos[tipo];
       if (p == null) return null;
 
-      return Offset(
-        size.width - p.x * escalaX,
-        p.y * escalaY,
-      );
+      final x = p.x * escala + desplazamientoX;
+      final y = p.y * escala + desplazamientoY;
+
+      return Offset(size.width - x, y);
     }
 
     final conexiones = [
@@ -930,27 +1186,32 @@ class EsqueletoPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant EsqueletoPainter oldDelegate) => true;
+  bool shouldRepaint(covariant EsqueletoPainter oldDelegate) {
+    return true;
+  }
 }
 
 class RivalPainter extends CustomPainter {
-  final bool activo;
+  final bool atacando;
+  final bool impactando;
 
-  RivalPainter({required this.activo});
+  RivalPainter({
+    required this.atacando,
+    required this.impactando,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final centro = size.width * 0.58;
+    final desplazamiento = atacando ? -17.0 : 0.0;
+
     final cuerpo = Paint()
-      ..color = const Color(0xFFB7D0E8).withOpacity(0.24)
-      ..style = PaintingStyle.fill;
+      ..color = const Color(0xFFB7D0E8).withOpacity(0.25);
 
     final borde = Paint()
-      ..color = Colors.white.withOpacity(0.28)
+      ..color = Colors.white.withOpacity(0.40)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-
-    final centro = size.width * 0.55;
-    final movimiento = activo ? -8.0 : 0.0;
 
     final cabeza = Offset(centro, size.height * 0.14);
 
@@ -970,48 +1231,105 @@ class RivalPainter extends CustomPainter {
     canvas.drawRRect(torso, borde);
 
     final brazo = Paint()
-      ..color = const Color(0xFFB7D0E8).withOpacity(0.25)
+      ..color = const Color(0xFFB7D0E8).withOpacity(0.35)
       ..strokeWidth = 15
       ..strokeCap = StrokeCap.round;
 
+    final hombroI = Offset(
+      centro - 15,
+      size.height * 0.35,
+    );
+
+    final hombroD = Offset(
+      centro + 15,
+      size.height * 0.35,
+    );
+
+    final codoI = Offset(
+      centro - 32,
+      size.height * 0.46,
+    );
+
+    final punoI = Offset(
+      centro - 42,
+      size.height * 0.34,
+    );
+
+    final codoD = atacando
+        ? Offset(centro - 5, size.height * 0.40)
+        : Offset(centro + 32, size.height * 0.46);
+
+    final punoD = atacando
+        ? Offset(
+            centro - 70 + desplazamiento,
+            size.height * 0.42,
+          )
+        : Offset(
+            centro + 42,
+            size.height * 0.34,
+          );
+
+    canvas.drawLine(hombroI, codoI, brazo);
+    canvas.drawLine(codoI, punoI, brazo);
+
+    canvas.drawLine(hombroD, codoD, brazo);
+    canvas.drawLine(codoD, punoD, brazo);
+
+    final pierna = Paint()
+      ..color = const Color(0xFFB7D0E8).withOpacity(0.30)
+      ..strokeWidth = 17
+      ..strokeCap = StrokeCap.round;
+
     canvas.drawLine(
-      Offset(centro - 15, size.height * 0.35),
-      Offset(centro - 40, size.height * 0.53),
-      brazo,
+      Offset(centro - 12, size.height * 0.86),
+      Offset(centro - 22, size.height * 0.99),
+      pierna,
     );
 
     canvas.drawLine(
-      Offset(centro + 15, size.height * 0.35),
-      Offset(centro + 40 + movimiento, size.height * 0.50),
-      brazo,
+      Offset(centro + 12, size.height * 0.86),
+      Offset(centro + 22, size.height * 0.99),
+      pierna,
     );
 
-    canvas.drawLine(
-      Offset(centro - 12, size.height * 0.88),
-      Offset(centro - 20, size.height * 0.99),
-      brazo,
-    );
+    final guante = Paint()
+      ..color = atacando
+          ? Colors.redAccent.withOpacity(0.85)
+          : Colors.lightBlueAccent.withOpacity(0.65);
 
-    canvas.drawLine(
-      Offset(centro + 12, size.height * 0.88),
-      Offset(centro + 20, size.height * 0.99),
-      brazo,
-    );
+    canvas.drawCircle(punoI, 11, guante);
+    canvas.drawCircle(punoD, 12, guante);
 
-    if (activo) {
-      final puno = Paint()
-        ..color = Colors.redAccent.withOpacity(0.65);
+    if (atacando) {
+      final lineaAtaque = Paint()
+        ..color = Colors.redAccent.withOpacity(0.65)
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+
+      canvas.drawLine(
+        Offset(centro - 48, size.height * 0.42),
+        Offset(centro - 105, size.height * 0.42),
+        lineaAtaque,
+      );
+    }
+
+    if (impactando) {
+      final destello = Paint()
+        ..color = Colors.orangeAccent.withOpacity(0.9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4;
 
       canvas.drawCircle(
-        Offset(centro + 43, size.height * 0.50),
-        12,
-        puno,
+        Offset(centro - 85, size.height * 0.43),
+        22,
+        destello,
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant RivalPainter oldDelegate) {
-    return oldDelegate.activo != activo;
+    return oldDelegate.atacando != atacando ||
+        oldDelegate.impactando != impactando;
   }
 }
