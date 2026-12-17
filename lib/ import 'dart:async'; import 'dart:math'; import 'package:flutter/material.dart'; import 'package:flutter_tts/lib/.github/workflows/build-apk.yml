@@ -1,0 +1,35 @@
+
+name: Compilar Boxeo Libre APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - principal
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+
+      - name: Preparar proyecto
+        run: flutter pub get
+
+      - name: Compilar APK Android
+        run: flutter build apk --release
+
+      - name: Guardar APK para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: Boxeo-Libre-Android
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
