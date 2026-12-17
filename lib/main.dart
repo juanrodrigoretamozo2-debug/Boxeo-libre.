@@ -8,6 +8,10 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+extension PoseLandmarkPosition on PoseLandmark {
+  Offset get position => Offset(x, y);
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BoxeoLibreApp());
@@ -19,7 +23,7 @@ class BoxeoLibreApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Boxeo Libre 3.0',
+      title: 'Boxeo Libre 3.0.1',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF080D16),
@@ -71,7 +75,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     if (!mounted) return;
 
     setState(() {
-      capitulo = (p.getInt('historia_capitulo') ?? 1).clamp(1, 5);
+      capitulo =
+          (p.getInt('historia_capitulo') ?? 1).clamp(1, 5).toInt();
       victorias = p.getInt('historia_victorias') ?? 0;
     });
   }
@@ -96,16 +101,16 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
       final nuevasVictorias =
           (p.getInt('historia_victorias') ?? 0) + 1;
 
-      await p.setInt(
-        'historia_capitulo',
-        math.max(actual, math.min(5, nivel + 1)),
-      );
+      final nuevoCapitulo =
+          math.max(actual, math.min(5, nivel + 1)).toInt();
+
+      await p.setInt('historia_capitulo', nuevoCapitulo);
       await p.setInt('historia_victorias', nuevasVictorias);
 
       if (!mounted) return;
 
       setState(() {
-        capitulo = math.max(actual, math.min(5, nivel + 1));
+        capitulo = nuevoCapitulo;
         victorias = nuevasVictorias;
       });
     }
@@ -119,8 +124,11 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
           padding: const EdgeInsets.all(22),
           children: [
             const SizedBox(height: 30),
-            const Icon(Icons.sports_mma,
-                size: 85, color: Colors.greenAccent),
+            const Icon(
+              Icons.sports_mma,
+              size: 85,
+              color: Colors.greenAccent,
+            ),
             const Text(
               'BOXEO LIBRE',
               textAlign: TextAlign.center,
@@ -132,7 +140,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               ),
             ),
             const Text(
-              'VERSIÓN 3.0 • TU CUERPO ES EL CONTROL',
+              'VERSIÓN 3.0.1 • TU CUERPO ES EL CONTROL',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white54),
             ),
@@ -141,7 +149,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               'MODO HISTORIA',
               'Desafíos y niveles desbloqueables',
               Colors.amber,
-              () => mostrarHistoria(),
+              mostrarHistoria,
             ),
             const SizedBox(height: 15),
             boton(
@@ -164,11 +172,15 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
-                    const Text('TU CARRERA',
-                        style: TextStyle(color: Colors.amber)),
+                    const Text(
+                      'TU CARRERA',
+                      style: TextStyle(color: Colors.amber),
+                    ),
                     const SizedBox(height: 10),
-                    Text('Capítulo $capitulo de 5',
-                        style: const TextStyle(fontSize: 23)),
+                    Text(
+                      'Capítulo $capitulo de 5',
+                      style: const TextStyle(fontSize: 23),
+                    ),
                     Text('Victorias: $victorias'),
                     const SizedBox(height: 12),
                     LinearProgressIndicator(
@@ -185,8 +197,12 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     );
   }
 
-  Widget boton(String titulo, String subtitulo, Color color,
-      VoidCallback accion) {
+  Widget boton(
+    String titulo,
+    String subtitulo,
+    Color color,
+    VoidCallback accion,
+  ) {
     return InkWell(
       onTap: accion,
       borderRadius: BorderRadius.circular(18),
@@ -205,13 +221,18 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo,
-                      style: TextStyle(
-                          color: color,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18)),
-                  Text(subtitulo,
-                      style: const TextStyle(color: Colors.white70)),
+                  Text(
+                    titulo,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                    ),
+                  ),
+                  Text(
+                    subtitulo,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
                 ],
               ),
             ),
@@ -236,9 +257,10 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               'TU CAMINO AL CAMPEONATO',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: Colors.amber,
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold),
+                color: Colors.amber,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 15),
             for (int i = 0; i < 5; i++)
@@ -256,11 +278,13 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                         : Colors.white38,
                   ),
                   title: Text('CAPÍTULO ${i + 1}'),
-                  subtitle: Text(
-                      '${rivales[i]}\n${objetivos[i]}'),
+                  subtitle: Text('${rivales[i]}\n${objetivos[i]}'),
                   isThreeLine: true,
                   trailing: i + 1 == capitulo
-                      ? const Icon(Icons.play_arrow, color: Colors.amber)
+                      ? const Icon(
+                          Icons.play_arrow,
+                          color: Colors.amber,
+                        )
                       : null,
                   onTap: i + 1 <= capitulo
                       ? () {
@@ -316,7 +340,7 @@ class _CombatePageState extends State<CombatePage>
   int defensas = 0;
 
   String mensaje = 'Preparando cámara...';
-  String movimiento = 'Guardia';
+  String movimiento = 'GUARDIA';
   String dialogo = 'Te estaba esperando.';
 
   Pose? poseAnterior;
@@ -338,9 +362,12 @@ class _CombatePageState extends State<CombatePage>
     'AGACHATE',
   ];
 
-  int get objetivoAciertos => widget.historia
-      ? 5 + widget.nivel * 2
-      : 999999;
+  int get objetivoAciertos {
+    const objetivos = [5, 7, 9, 11, 15];
+    return widget.historia
+        ? objetivos[widget.nivel - 1]
+        : 999999;
+  }
 
   int get maxGolpes => 4 + widget.nivel;
 
@@ -380,6 +407,11 @@ class _CombatePageState extends State<CombatePage>
 
     try {
       final lista = await availableCameras();
+
+      if (lista.isEmpty) {
+        throw Exception('No hay cámaras disponibles');
+      }
+
       final elegida = lista.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.front,
         orElse: () => lista.first,
@@ -402,15 +434,20 @@ class _CombatePageState extends State<CombatePage>
       camara = controller;
       await controller.startImageStream(analizar);
 
+      if (!mounted) return;
+
       setState(() {
         iniciando = false;
         mensaje = 'Ubicate frente a la cámara';
       });
 
-      hablar('Boxeo Libre tres punto cero. '
-          'Ubicate frente a la cámara y prepará tu guardia.');
+      hablar(
+        'Boxeo Libre tres punto cero. '
+        'Ubicate frente a la cámara y prepará tu guardia.',
+      );
     } catch (_) {
       if (!mounted) return;
+
       setState(() {
         iniciando = false;
         mensaje = 'Revisá el permiso de cámara';
@@ -422,7 +459,8 @@ class _CombatePageState extends State<CombatePage>
     final w = image.width;
     final h = image.height;
 
-    final out = Uint8List(w * h + w * h ~/ 2);
+    final out = Uint8List(w * h + (w * h ~/ 2));
+
     final y = image.planes[0];
     final u = image.planes[1];
     final v = image.planes[2];
@@ -431,15 +469,18 @@ class _CombatePageState extends State<CombatePage>
 
     for (int fila = 0; fila < h; fila++) {
       for (int x = 0; x < w; x++) {
-        out[destino++] =
-            y.bytes[fila * y.bytesPerRow + x * (y.bytesPerPixel ?? 1)];
+        out[destino++] = y.bytes[
+            fila * y.bytesPerRow + x * (y.bytesPerPixel ?? 1)];
       }
     }
 
     for (int fila = 0; fila < h ~/ 2; fila++) {
       for (int x = 0; x < w ~/ 2; x++) {
-        final ui = fila * u.bytesPerRow + x * (u.bytesPerPixel ?? 1);
-        final vi = fila * v.bytesPerRow + x * (v.bytesPerPixel ?? 1);
+        final ui =
+            fila * u.bytesPerRow + x * (u.bytesPerPixel ?? 1);
+        final vi =
+            fila * v.bytesPerRow + x * (v.bytesPerPixel ?? 1);
+
         out[destino++] = v.bytes[vi];
         out[destino++] = u.bytes[ui];
       }
@@ -450,6 +491,7 @@ class _CombatePageState extends State<CombatePage>
 
   Future<void> analizar(CameraImage image) async {
     if (procesando || camara == null || !mounted) return;
+
     procesando = true;
 
     try {
@@ -458,7 +500,8 @@ class _CombatePageState extends State<CombatePage>
           ) ??
           InputImageRotation.rotation0deg;
 
-      final gira = rotacion == InputImageRotation.rotation90deg ||
+      final gira =
+          rotacion == InputImageRotation.rotation90deg ||
           rotacion == InputImageRotation.rotation270deg;
 
       ancho = gira ? image.height : image.width;
@@ -467,7 +510,10 @@ class _CombatePageState extends State<CombatePage>
       final input = InputImage.fromBytes(
         bytes: convertir(image),
         metadata: InputImageMetadata(
-          size: Size(image.width.toDouble(), image.height.toDouble()),
+          size: Size(
+            image.width.toDouble(),
+            image.height.toDouble(),
+          ),
           rotation: rotacion,
           format: InputImageFormat.nv21,
           bytesPerRow: image.width,
@@ -475,28 +521,36 @@ class _CombatePageState extends State<CombatePage>
       );
 
       final poses = await detector.processImage(input);
+
       if (!mounted) return;
 
       if (poses.isNotEmpty) {
         poseAnterior = ultimaPose;
         ultimaPose = poses.first;
 
-        if (entrenando) detectarMovimiento(poses.first);
+        if (entrenando) {
+          detectarMovimiento(poses.first);
+        }
       }
 
-      setState(() {});
+      if (mounted) setState(() {});
     } catch (_) {
+      // Se evita interrumpir el flujo de cámara.
     } finally {
       procesando = false;
     }
   }
 
-  PoseLandmark? punto(Pose p, PoseLandmarkType tipo) =>
-      p.landmarks[tipo];
+  PoseLandmark? punto(Pose p, PoseLandmarkType tipo) {
+    return p.landmarks[tipo];
+  }
 
-  double distancia(Offset a, Offset b) =>
-      math.sqrt(math.pow(a.dx - b.dx, 2) +
-          math.pow(a.dy - b.dy, 2));
+  double distancia(Offset a, Offset b) {
+    return math.sqrt(
+      math.pow(a.dx - b.dx, 2) +
+          math.pow(a.dy - b.dy, 2),
+    );
+  }
 
   bool valido(Pose p) {
     final tipos = [
@@ -514,10 +568,9 @@ class _CombatePageState extends State<CombatePage>
       final l = p.landmarks[t];
       return l != null && l.likelihood > 0.35;
     });
-  }
-
-  void detectarMovimiento(Pose p) {
+  }  void detectarMovimiento(Pose p) {
     final ant = poseAnterior;
+
     if (ant == null || !valido(p) || !valido(ant)) return;
 
     final izq = punto(p, PoseLandmarkType.leftWrist);
@@ -532,19 +585,29 @@ class _CombatePageState extends State<CombatePage>
     final cIzqAnt = punto(ant, PoseLandmarkType.leftHip);
     final cDerAnt = punto(ant, PoseLandmarkType.rightHip);
 
-    if ([izq, der, izqAnt, derAnt, nariz, hIzq, hDer,
-        cIzq, cDer, cIzqAnt, cDerAnt].contains(null)) {
+    if (izq == null ||
+        der == null ||
+        izqAnt == null ||
+        derAnt == null ||
+        nariz == null ||
+        hIzq == null ||
+        hDer == null ||
+        cIzq == null ||
+        cDer == null ||
+        cIzqAnt == null ||
+        cDerAnt == null) {
       return;
     }
 
-    final escala = distancia(hIzq!.position, hDer!.position);
+    final escala = distancia(hIzq.position, hDer.position);
+
     if (escala < 20) return;
 
-    final mi = distancia(izq!.position, izqAnt!.position);
-    final md = distancia(der!.position, derAnt!.position);
+    final mi = distancia(izq.position, izqAnt.position);
+    final md = distancia(der.position, derAnt.position);
 
     final guardia =
-        distancia(izq.position, nariz!.position) < escala * 0.8 &&
+        distancia(izq.position, nariz.position) < escala * 0.8 &&
         distancia(der.position, nariz.position) < escala * 0.8;
 
     final jab = mi > escala * 0.28 &&
@@ -553,11 +616,14 @@ class _CombatePageState extends State<CombatePage>
     final cross = md > escala * 0.28 &&
         der.x > hDer.x + escala * 0.15;
 
-    final gancho = mi > escala * 0.25 || md > escala * 0.25;
+    final gancho =
+        mi > escala * 0.25 || md > escala * 0.25;
 
     final uppercut =
-        (izq.y < izqAnt.y - escala * 0.15 && mi > escala * 0.20) ||
-        (der.y < derAnt.y - escala * 0.15 && md > escala * 0.20);
+        (izq.y < izqAnt.y - escala * 0.15 &&
+                mi > escala * 0.20) ||
+            (der.y < derAnt.y - escala * 0.15 &&
+                md > escala * 0.20);
 
     final agacharse =
         (cIzq.y + cDer.y) / 2 >
@@ -603,11 +669,17 @@ class _CombatePageState extends State<CombatePage>
       entrenando = true;
       victoria = false;
       knockout = false;
+      atacando = false;
+      impactando = false;
+
       puntos = 0;
       aciertos = 0;
       golpesRecibidos = 0;
       defensas = 0;
-      movimiento = movimientos[math.Random().nextInt(movimientos.length)];
+
+      movimiento =
+          movimientos[math.Random().nextInt(movimientos.length)];
+
       mensaje = '¡Comienza el combate!';
       dialogo = '¡Vamos! Demostrame lo que sabés.';
     });
@@ -628,9 +700,15 @@ class _CombatePageState extends State<CombatePage>
     });
 
     efectoTimer?.cancel();
-    efectoTimer = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) setState(() => impactando = false);
-    });
+
+    efectoTimer = Timer(
+      const Duration(milliseconds: 600),
+      () {
+        if (mounted) {
+          setState(() => impactando = false);
+        }
+      },
+    );
 
     hablar('Bien hecho. Buen golpe.');
 
@@ -645,9 +723,10 @@ class _CombatePageState extends State<CombatePage>
 
   void programarAtaque() {
     ataqueTimer?.cancel();
+
     if (!entrenando || victoria || knockout) return;
 
-    final demora = math.max(2, 6 - widget.nivel);
+    final demora = math.max(2, 6 - widget.nivel).toInt();
 
     ataqueTimer = Timer(
       Duration(seconds: demora + math.Random().nextInt(2)),
@@ -663,6 +742,7 @@ class _CombatePageState extends State<CombatePage>
         hablar('Voy a atacar. Prepará tu guardia.');
 
         efectoTimer?.cancel();
+
         efectoTimer = Timer(
           const Duration(milliseconds: 1400),
           resolverAtaque,
@@ -684,13 +764,19 @@ class _CombatePageState extends State<CombatePage>
       final hIzq = punto(p, PoseLandmarkType.leftShoulder);
       final hDer = punto(p, PoseLandmarkType.rightShoulder);
 
-      if (nariz != null && izq != null && der != null &&
-          hIzq != null && hDer != null) {
-        final escala = distancia(hIzq.position, hDer.position);
+      if (nariz != null &&
+          izq != null &&
+          der != null &&
+          hIzq != null &&
+          hDer != null) {
+        final escala =
+            distancia(hIzq.position, hDer.position);
 
         defendido =
-            distancia(izq.position, nariz.position) < escala * 0.8 &&
-            distancia(der.position, nariz.position) < escala * 0.8;
+            distancia(izq.position, nariz.position) <
+                    escala * 0.8 &&
+                distancia(der.position, nariz.position) <
+                    escala * 0.8;
       }
     }
 
@@ -712,9 +798,15 @@ class _CombatePageState extends State<CombatePage>
 
     if (!defendido) {
       efectoTimer?.cancel();
-      efectoTimer = Timer(const Duration(milliseconds: 600), () {
-        if (mounted) setState(() => impactando = false);
-      });
+
+      efectoTimer = Timer(
+        const Duration(milliseconds: 600),
+        () {
+          if (mounted) {
+            setState(() => impactando = false);
+          }
+        },
+      );
     }
 
     if (golpesRecibidos >= maxGolpes) {
@@ -728,34 +820,30 @@ class _CombatePageState extends State<CombatePage>
     if (!mounted || !entrenando) return;
 
     ataqueTimer?.cancel();
+    efectoTimer?.cancel();
 
     setState(() {
       entrenando = false;
       victoria = true;
-      knockout = true;
+      knockout = false;
       atacando = false;
+      impactando = false;
       mensaje = '¡VICTORIA!';
       dialogo = '¡Ganaste! Sos un gran boxeador.';
     });
 
     await hablar('Victoria. Ganaste el combate.');
 
-    if (widget.historia) {
-      final p = await SharedPreferences.getInstance();
-      final actual = p.getInt('historia_capitulo') ?? 1;
-
-      if (widget.nivel >= actual && actual < 5) {
-        await p.setInt('historia_capitulo', widget.nivel + 1);
-      }
-
-      await p.setInt(
-        'historia_victorias',
-        (p.getInt('historia_victorias') ?? 0) + 1,
-      );
-    }
+    // El menú principal registra la victoria
+    // cuando recibe el resultado del combate.
   }
 
   void finalizarKnockout() {
+    if (!mounted) return;
+
+    ataqueTimer?.cancel();
+    efectoTimer?.cancel();
+
     setState(() {
       entrenando = false;
       knockout = true;
@@ -765,7 +853,6 @@ class _CombatePageState extends State<CombatePage>
       dialogo = 'Esta vez gané. ¡Volvé a intentarlo!';
     });
 
-    ataqueTimer?.cancel();
     hablar('Knockout. Entrenamiento finalizado.');
   }
 
@@ -779,11 +866,14 @@ class _CombatePageState extends State<CombatePage>
       knockout = false;
       atacando = false;
       impactando = false;
+
       puntos = 0;
       aciertos = 0;
       defensas = 0;
       golpesRecibidos = 0;
+
       mensaje = 'Preparado para volver a entrenar';
+      dialogo = 'Te estaba esperando.';
       movimiento = 'GUARDIA';
     });
   }
@@ -792,8 +882,12 @@ class _CombatePageState extends State<CombatePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
-      camara?.dispose();
+      final controller = camara;
       camara = null;
+
+      if (controller != null) {
+        controller.dispose();
+      }
     } else if (state == AppLifecycleState.resumed) {
       iniciarCamara();
     }
@@ -802,11 +896,14 @@ class _CombatePageState extends State<CombatePage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+
     ataqueTimer?.cancel();
     efectoTimer?.cancel();
+
     camara?.dispose();
     detector.close();
     voz.stop();
+
     super.dispose();
   }
 
@@ -824,11 +921,11 @@ class _CombatePageState extends State<CombatePage>
                 color: Color(0xFF080D16),
                 child: Center(
                   child: CircularProgressIndicator(
-                      color: Colors.greenAccent),
+                    color: Colors.greenAccent,
+                  ),
                 ),
               ),
 
-            // Rival centrado frente al jugador.
             CustomPaint(
               painter: RivalPainter(
                 atacando: atacando,
@@ -853,24 +950,29 @@ class _CombatePageState extends State<CombatePage>
           child: Row(
             children: [
               IconButton(
-                onPressed: () => Navigator.pop(context, victoria),
+                onPressed: () {
+                  Navigator.pop(context, victoria);
+                },
                 icon: const Icon(Icons.arrow_back),
               ),
               Expanded(
                 child: Text(
                   widget.historia
                       ? 'HISTORIA • NIVEL ${widget.nivel}'
-                      : 'BOXEO LIBRE 3.0',
+                      : 'BOXEO LIBRE 3.0.1',
                   style: const TextStyle(
                     color: Colors.greenAccent,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
-              Text('$puntos PTS',
-                  style: const TextStyle(
-                      color: Colors.amber,
-                      fontWeight: FontWeight.bold)),
+              Text(
+                '$puntos PTS',
+                style: const TextStyle(
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
         ),
@@ -882,8 +984,9 @@ class _CombatePageState extends State<CombatePage>
               '${widget.rival.toUpperCase()} • ${widget.objetivo}',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  color: Colors.amber,
-                  fontWeight: FontWeight.bold),
+                color: Colors.amber,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
 
@@ -896,33 +999,46 @@ class _CombatePageState extends State<CombatePage>
             color: Colors.black.withOpacity(0.82),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: atacando ? Colors.redAccent : Colors.greenAccent,
+              color: atacando
+                  ? Colors.redAccent
+                  : Colors.greenAccent,
               width: 2,
             ),
           ),
           child: Column(
             children: [
-              Text(widget.rival.toUpperCase(),
-                  style: const TextStyle(
-                      color: Colors.amber,
-                      fontWeight: FontWeight.bold)),
+              Text(
+                widget.rival.toUpperCase(),
+                style: const TextStyle(
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(dialogo,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold)),
+              Text(
+                dialogo,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(mensaje,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.greenAccent)),
+              Text(
+                mensaje,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.greenAccent,
+                ),
+              ),
               if (entrenando)
                 Text(
                   movimiento,
                   style: const TextStyle(
-                      color: Colors.amber,
-                      fontSize: 25,
-                      fontWeight: FontWeight.w900),
+                    color: Colors.amber,
+                    fontSize: 25,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
             ],
           ),
@@ -939,16 +1055,18 @@ class _CombatePageState extends State<CombatePage>
             children: [
               Text('ACIERTOS: $aciertos / $objetivoAciertos'),
               Text('DEFENSAS: $defensas'),
-              Text('GOLPES RECIBIDOS: $golpesRecibidos / $maxGolpes'),
+              Text(
+                'GOLPES RECIBIDOS: $golpesRecibidos / $maxGolpes',
+              ),
               const SizedBox(height: 12),
 
-              if (!entrenando && !knockout)
+              if (!entrenando && !knockout && !victoria)
                 ElevatedButton(
                   onPressed: comenzar,
                   child: const Text('COMENZAR COMBATE'),
                 ),
 
-              if (knockout)
+              if (knockout || victoria)
                 ElevatedButton(
                   onPressed: () {
                     if (victoria) {
@@ -957,9 +1075,11 @@ class _CombatePageState extends State<CombatePage>
                       reiniciar();
                     }
                   },
-                  child: Text(victoria
-                      ? 'CONTINUAR'
-                      : 'VOLVER A ENTRENAR'),
+                  child: Text(
+                    victoria
+                        ? 'CONTINUAR'
+                        : 'VOLVER A ENTRENAR',
+                  ),
                 ),
             ],
           ),
@@ -967,9 +1087,7 @@ class _CombatePageState extends State<CombatePage>
       ],
     );
   }
-}
-
-class RivalPainter extends CustomPainter {
+}class RivalPainter extends CustomPainter {
   final bool atacando;
   final bool impactando;
   final bool knockout;
@@ -993,14 +1111,21 @@ class RivalPainter extends CustomPainter {
             : const Color(0xFFEA7444);
 
     final piel = Paint()..color = color;
-    final sombra = Paint()..color = Colors.black.withOpacity(0.3);
-    final pantalon = Paint()..color = const Color(0xFF101C28);
+
+    final sombra = Paint()
+      ..color = Colors.black.withOpacity(0.3);
+
+    final pantalon = Paint()
+      ..color = const Color(0xFF101C28);
+
     final borde = Paint()
       ..color = Colors.white.withOpacity(0.5)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5 * s;
 
-    Offset p(double dx, double dy) => Offset(x + dx * s, y - dy * s);
+    Offset p(double dx, double dy) {
+      return Offset(x + dx * s, y - dy * s);
+    }
 
     // Sombra del personaje.
     canvas.drawOval(
@@ -1037,6 +1162,7 @@ class RivalPainter extends CustomPainter {
 
     // Ojos.
     final ojo = Paint()..color = Colors.black;
+
     canvas.drawCircle(p(-19, 520), 5 * s, ojo);
     canvas.drawCircle(p(19, 520), 5 * s, ojo);
 
@@ -1054,12 +1180,20 @@ class RivalPainter extends CustomPainter {
     final torso = Path()
       ..moveTo(x - 100 * s, y - 425 * s)
       ..quadraticBezierTo(
-          x - 145 * s, y - 400 * s, x - 125 * s, y - 300 * s)
+        x - 145 * s,
+        y - 400 * s,
+        x - 125 * s,
+        y - 300 * s,
+      )
       ..lineTo(x - 70 * s, y - 235 * s)
       ..lineTo(x + 70 * s, y - 235 * s)
       ..lineTo(x + 125 * s, y - 300 * s)
       ..quadraticBezierTo(
-          x + 145 * s, y - 400 * s, x + 100 * s, y - 425 * s)
+        x + 145 * s,
+        y - 400 * s,
+        x + 100 * s,
+        y - 425 * s,
+      )
       ..close();
 
     canvas.drawPath(torso, piel);
@@ -1085,52 +1219,77 @@ class RivalPainter extends CustomPainter {
     canvas.drawPath(shorts, borde);
 
     // Piernas.
-    canvas.drawLine(p(-45, 155), p(-60, 45), piel..strokeWidth = 35 * s);
-    canvas.drawLine(p(45, 155), p(60, 45), piel..strokeWidth = 35 * s);
+    final pierna = Paint()
+      ..color = piel.color
+      ..strokeWidth = 35 * s
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawLine(p(-45, 155), p(-60, 45), pierna);
+    canvas.drawLine(p(45, 155), p(60, 45), pierna);
 
     // Botas.
-    canvas.drawLine(
-        p(-60, 45), p(-80, 15),
-        Paint()..color = Colors.black..strokeWidth = 40 * s);
-    canvas.drawLine(
-        p(60, 45), p(80, 15),
-        Paint()..color = Colors.black..strokeWidth = 40 * s);
+    final botas = Paint()
+      ..color = Colors.black
+      ..strokeWidth = 40 * s
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawLine(p(-60, 45), p(-80, 15), botas);
+    canvas.drawLine(p(60, 45), p(80, 15), botas);
 
     // Brazos.
+    final brazo = Paint()
+      ..color = piel.color
+      ..strokeCap = StrokeCap.round;
+
+    brazo.strokeWidth = 45 * s;
+
     canvas.drawLine(
       p(-100, 420),
       p(-125, 340),
-      Paint()..color = piel..strokeWidth = 45 * s,
+      brazo,
     );
+
+    brazo.strokeWidth = 40 * s;
 
     canvas.drawLine(
       p(-125, 340),
       p(-55, 395),
-      Paint()..color = piel..strokeWidth = 40 * s,
+      brazo,
     );
+
+    brazo.strokeWidth = 45 * s;
 
     canvas.drawLine(
       p(100, 420),
       p(125, 340),
-      Paint()..color = piel..strokeWidth = 45 * s,
+      brazo,
     );
+
+    brazo.strokeWidth = 40 * s;
 
     canvas.drawLine(
       p(125, 340),
       p(55, 395),
-      Paint()..color = piel..strokeWidth = 40 * s,
+      brazo,
     );
 
     // Guantes.
-    final guante = Paint()..color = Colors.redAccent;
+    final guante = Paint()
+      ..color = Colors.redAccent;
 
     if (atacando) {
       canvas.drawCircle(p(-175, 390), 43 * s, guante);
       canvas.drawCircle(p(55, 395), 35 * s, guante);
+
+      final brazoAtaque = Paint()
+        ..color = piel.color
+        ..strokeWidth = 35 * s
+        ..strokeCap = StrokeCap.round;
+
       canvas.drawLine(
         p(100, 420),
         p(-175, 390),
-        Paint()..color = piel..strokeWidth = 35 * s,
+        brazoAtaque,
       );
     } else {
       canvas.drawCircle(p(-55, 395), 35 * s, guante);
@@ -1148,6 +1307,7 @@ class RivalPainter extends CustomPainter {
       canvas.drawCircle(p(0, 350), 100 * s, efecto);
     }
 
+    // Indicador de K.O.
     if (knockout) {
       final texto = TextPainter(
         text: const TextSpan(
@@ -1162,7 +1322,11 @@ class RivalPainter extends CustomPainter {
       );
 
       texto.layout();
-      texto.paint(canvas, p(-texto.width / 2 / s, 600));
+
+      texto.paint(
+        canvas,
+        p(-texto.width / 2 / s, 600),
+      );
     }
   }
 
