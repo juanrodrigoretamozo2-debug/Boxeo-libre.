@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BoxeoLibreApp());
 }
@@ -18,319 +18,570 @@ class BoxeoLibreApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Boxeo Libre 5.0 INFINIT',
       debugShowCheckedModeBanner: false,
+      title: 'Boxeo Libre 6.0',
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF080B0A),
+        scaffoldBackgroundColor: const Color(0xFF080D0A),
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF35E66B),
+          seedColor: const Color(0xFF39E879),
           brightness: Brightness.dark,
         ),
+        useMaterial3: true,
       ),
-      home: const BoxeoLibreHome(),
+      home: const BoxeoHome(),
     );
   }
 }
 
-class BoxeoLibreHome extends StatefulWidget {
-  const BoxeoLibreHome({super.key});
+enum GameMode { libre, tecnica, historia }
+
+class BoxeoHome extends StatefulWidget {
+  const BoxeoHome({super.key});
 
   @override
-  State<BoxeoLibreHome> createState() => _BoxeoLibreHomeState();
+  State<BoxeoHome> createState() => _BoxeoHomeState();
 }
 
-class _BoxeoLibreHomeState extends State<BoxeoLibreHome>
+class _BoxeoHomeState extends State<BoxeoHome>
     with WidgetsBindingObserver {
   CameraController? _camera;
   PoseDetector? _poseDetector;
-  FlutterTts? _tts;
-
-  Pose? _pose;
-  Size? _processedImageSize;
-  InputImageRotation _imageRotation = InputImageRotation.rotation0deg;
+  final FlutterTts _tts = FlutterTts();
 
   bool _cameraReady = false;
-  bool _processingFrame = false;
-  bool _training = false;
-  bool _mirrorSkeleton = true;
-  bool _showSkeleton = true;
-  bool _guideSpoken = false;
+  bool _processing = false;
+  bool _starting = false;
+  bool _running = false;
+  bool _paused = false;
 
+  GameMode _mode = GameMode.libre;
+
+  String _status = 'Elegí un modo y preparate';
+  String _lastMove = '—';
+
+  int _level = 1;
   int _score = 0;
-  int _round = 1;
   int _combo = 0;
-  String _status = 'Preparando cámara...';
-  String _lastMove = 'Ponte frente a la cámara';
-  String _coachText = 'Coloca el cuerpo completo dentro del encuadre';
+  int _levelHits = 0;
+  int _targetHits = 8;
+  int _countdown = 0;
 
-  DateTime _lastMoveAt = DateTime.fromMillisecondsSinceEpoch(0);
-  DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastFrame =
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  DateTime _lastMoveTime =
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  double? _previousLeftWristX;
+  double? _previousRightWristX;
+  double? _previousLeftWristY;
+  double? _previousRightWristY;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initPoseDetector();
     _initTts();
-    _initCamera();
-  }
-
-  void _initPoseDetector() {
-    final options = PoseDetectorOptions(
-      mode: PoseDetectionMode.stream,
-      model: PoseDetectionModel.base,
-    );
-    _poseDetector = PoseDetector(options: options);
+    _initPoseDetector();
   }
 
   Future<void> _initTts() async {
-    _tts = FlutterTts();
-    await _tts!.setLanguage('es-ES');
-    await _tts!.setSpeechRate(0.48);
-    await _tts!.setVolume(1.0);
-    await _tts!.setPitch(1.0);
+    await _tts.setLanguage('es-AR');
+    await _tts.setSpeechRate(0.48);
+    await _tts.setPitch(1.0);
+    await _tts.awaitSpeakCompletion(true);
   }
 
-  Future<void> _initCamera() async {
+  void _initPoseDetector() {
+    _poseDetector = PoseDetector(
+      options: PoseDetectorOptions(
+        model: PoseDetectionModel.base,
+        mode: PoseDetectionMode.stream,
+      ),
+    );
+  }
+
+  Future<void> _openCamera() async {
     try {
       final cameras = await availableCameras();
+
       if (cameras.isEmpty) {
-        if (mounted) setState(() => _status = 'No se encontró una cámara');
+        _say('No encuentro una cámara disponible.');
+
+        setState(() {
+          _status = 'No hay cámara disponible';
+        });
+
         return;
       }
 
-      CameraDescription selected = cameras.first;
-      for (final camera in cameras) {
-        if (camera.lensDirection == CameraLensDirection.front) {
-          selected = camera;
-          break;
-        }
-      }
+      final camera = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
 
       final controller = CameraController(
-        selected,
-        ResolutionPreset.high,
+        camera,
+        ResolutionPreset.medium,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
 
       await controller.initialize();
+
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+
       _camera = controller;
-      _imageRotation =
-          InputImageRotationValue.fromRawValue(selected.sensorOrientation) ??
-              InputImageRotation.rotation0deg;
 
-      await controller.startImageStream(_onCameraImage);
-
-      if (!mounted) return;
       setState(() {
         _cameraReady = true;
-        _status = 'Cámara activa';
-        _coachText = 'Busca la posición verde para comenzar';
       });
-    } catch (e) {
-      if (!mounted) return;
+
+      await controller.startImageStream(
+        _processCameraImage,
+      );
+
       setState(() {
-        _status = 'Error de cámara';
-        _coachText = 'Revisa los permisos de cámara del teléfono';
+        _status =
+            'Mostrá el cuerpo completo a la cámara';
       });
+
+      _say(
+        'Mostrá tu cuerpo completo frente a la cámara. '
+        'Cuando estés bien ubicado, comenzaremos.',
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _status = 'Error al iniciar cámara';
+        });
+      }
+
+      _say(
+        'No pude iniciar la cámara. Revisá los permisos.',
+      );
     }
   }
 
-  void _onCameraImage(CameraImage image) async {
-    if (_processingFrame || _poseDetector == null) return;
+  Future<void> _processCameraImage(
+    CameraImage image,
+  ) async {
+    if (_processing ||
+        _paused ||
+        !_cameraReady ||
+        _poseDetector == null) {
+      return;
+    }
 
     final now = DateTime.now();
-    if (now.difference(_lastFrameAt).inMilliseconds < 75) return;
-    _lastFrameAt = now;
-    _processingFrame = true;
+
+    if (now.difference(_lastFrame).inMilliseconds < 140) {
+      return;
+    }
+
+    _lastFrame = now;
+    _processing = true;
 
     try {
-      final bytes = _convertYuv420ToNv21(image);
+      final camera = _camera;
+
+      if (camera == null) return;
+
+      final rotation =
+          InputImageRotationValue.fromRawValue(
+        camera.description.sensorOrientation,
+      ) ??
+          InputImageRotation.rotation0deg;
+
+      final format =
+          InputImageFormatValue.fromRawValue(
+        image.format.raw,
+      );
+
+      if (format != InputImageFormat.nv21 &&
+          format != InputImageFormat.yuv_420_888) {
+        return;
+      }
+
+      final bytes = _yuv420ToNv21(image);
+
       final inputImage = InputImage.fromBytes(
         bytes: bytes,
         metadata: InputImageMetadata(
-          size: Size(image.width.toDouble(), image.height.toDouble()),
-          rotation: _imageRotation,
+          size: Size(
+            image.width.toDouble(),
+            image.height.toDouble(),
+          ),
+          rotation: rotation,
           format: InputImageFormat.nv21,
           bytesPerRow: image.width,
         ),
       );
 
-      final poses = await _poseDetector!.processImage(inputImage);
-      if (!mounted) return;
+      final poses =
+          await _poseDetector!.processImage(inputImage);
 
       if (poses.isNotEmpty) {
-        final pose = poses.first;
-        setState(() {
-          _pose = pose;
-          _processedImageSize = Size(
-            image.width.toDouble(),
-            image.height.toDouble(),
-          );
-          _status = 'Cuerpo detectado';
-          _coachText = _training
-              ? '¡Bien! Muévete y sigue las indicaciones'
-              : 'Cuerpo detectado. Pulsa COMENZAR';
-        });
-        if (!_guideSpoken) {
-          _guideSpoken = true;
-          _speak('Cuerpo detectado. Cuando estés listo, comienza.');
-        }
-        if (_training) _detectBoxingMove(pose);
-      } else {
-        setState(() {
-          _pose = null;
-          _status = 'Buscando tu cuerpo';
-          _coachText = 'Aléjate un poco y muestra cabeza, manos y piernas';
-        });
+        _handlePose(poses.first);
       }
     } catch (_) {
-      // Se omite un frame inválido para que el seguimiento continúe.
+      // Puede haber frames incompatibles ocasionales.
     } finally {
-      _processingFrame = false;
+      _processing = false;
     }
   }
 
-  Uint8List _convertYuv420ToNv21(CameraImage image) {
+  Uint8List _yuv420ToNv21(CameraImage image) {
     final width = image.width;
     final height = image.height;
+
     final yPlane = image.planes[0];
     final uPlane = image.planes[1];
     final vPlane = image.planes[2];
 
-    final output = Uint8List(width * height + (width * height ~/ 2));
-    var outputIndex = 0;
+    final out = Uint8List(
+      width * height + width * height ~/ 2,
+    );
+
+    var outIndex = 0;
 
     for (var row = 0; row < height; row++) {
       final rowStart = row * yPlane.bytesPerRow;
+
       for (var col = 0; col < width; col++) {
-        output[outputIndex++] = yPlane.bytes[rowStart + col];
+        out[outIndex++] =
+            yPlane.bytes[rowStart + col];
       }
     }
 
     final chromaHeight = height ~/ 2;
     final chromaWidth = width ~/ 2;
+
     for (var row = 0; row < chromaHeight; row++) {
       for (var col = 0; col < chromaWidth; col++) {
         final uIndex = row * uPlane.bytesPerRow +
             col * (uPlane.bytesPerPixel ?? 1);
+
         final vIndex = row * vPlane.bytesPerRow +
             col * (vPlane.bytesPerPixel ?? 1);
 
-        output[outputIndex++] = vPlane.bytes[vIndex];
-        output[outputIndex++] = uPlane.bytes[uIndex];
+        out[outIndex++] = vPlane.bytes[vIndex];
+        out[outIndex++] = uPlane.bytes[uIndex];
       }
     }
-    return output;
+
+    return out;
   }
 
-  void _detectBoxingMove(Pose pose) {
-    final leftWrist = pose.landmarks[PoseLandmarkType.leftWrist];
-    final rightWrist = pose.landmarks[PoseLandmarkType.rightWrist];
-    final leftShoulder = pose.landmarks[PoseLandmarkType.leftShoulder];
-    final rightShoulder = pose.landmarks[PoseLandmarkType.rightShoulder];
-    final leftHip = pose.landmarks[PoseLandmarkType.leftHip];
-    final rightHip = pose.landmarks[PoseLandmarkType.rightHip];
-    final nose = pose.landmarks[PoseLandmarkType.nose];
+  void _handlePose(Pose pose) {
+    final nose =
+        pose.landmarks[PoseLandmarkType.nose];
 
-    if (leftWrist == null ||
+    final leftShoulder =
+        pose.landmarks[PoseLandmarkType.leftShoulder];
+
+    final rightShoulder =
+        pose.landmarks[PoseLandmarkType.rightShoulder];
+
+    final leftHip =
+        pose.landmarks[PoseLandmarkType.leftHip];
+
+    final rightHip =
+        pose.landmarks[PoseLandmarkType.rightHip];
+
+    final leftWrist =
+        pose.landmarks[PoseLandmarkType.leftWrist];
+
+    final rightWrist =
+        pose.landmarks[PoseLandmarkType.rightWrist];
+
+    final leftElbow =
+        pose.landmarks[PoseLandmarkType.leftElbow];
+
+    final rightElbow =
+        pose.landmarks[PoseLandmarkType.rightElbow];
+
+    final leftKnee =
+        pose.landmarks[PoseLandmarkType.leftKnee];
+
+    final rightKnee =
+        pose.landmarks[PoseLandmarkType.rightKnee];
+
+    final leftAnkle =
+        pose.landmarks[PoseLandmarkType.leftAnkle];
+
+    final rightAnkle =
+        pose.landmarks[PoseLandmarkType.rightAnkle];
+
+    final fullBody = [
+      nose,
+      leftShoulder,
+      rightShoulder,
+      leftHip,
+      rightHip,
+      leftWrist,
+      rightWrist,
+      leftKnee,
+      rightKnee,
+      leftAnkle,
+      rightAnkle,
+    ].every(
+      (p) => p != null && p.likelihood > 0.45,
+    );
+
+    if (fullBody && !_starting && !_running) {
+      _starting = true;
+
+      _status =
+          '¡Posición correcta! Prepará la guardia';
+
+      if (mounted) {
+        setState(() {});
+      }
+
+      _beginCountdown();
+    }
+
+    if (!_running ||
+        _paused ||
+        leftWrist == null ||
         rightWrist == null ||
         leftShoulder == null ||
         rightShoulder == null ||
-        leftHip == null ||
-        rightHip == null ||
-        nose == null) {
+        leftElbow == null ||
+        rightElbow == null) {
       return;
     }
 
     final now = DateTime.now();
-    if (now.difference(_lastMoveAt).inMilliseconds < 650) return;
 
-    final leftGuardDistance = _distance(
-      Offset(leftWrist.x, leftWrist.y),
-      Offset(leftShoulder.x, leftShoulder.y),
+    final leftDx = _previousLeftWristX == null
+        ? 0
+        : leftWrist.x - _previousLeftWristX!;
+
+    final rightDx = _previousRightWristX == null
+        ? 0
+        : rightWrist.x - _previousRightWristX!;
+
+    final leftDy = _previousLeftWristY == null
+        ? 0
+        : leftWrist.y - _previousLeftWristY!;
+
+    final rightDy = _previousRightWristY == null
+        ? 0
+        : rightWrist.y - _previousRightWristY!;
+
+    final shoulderWidth = math.max(
+      40.0,
+      (leftShoulder.x - rightShoulder.x).abs(),
     );
-    final rightGuardDistance = _distance(
-      Offset(rightWrist.x, rightWrist.y),
-      Offset(rightShoulder.x, rightShoulder.y),
-    );
 
-    final leftPunch = leftWrist.y < leftShoulder.y - 35;
-    final rightPunch = rightWrist.y < rightShoulder.y - 35;
-    final handsTogether = leftGuardDistance < 115 && rightGuardDistance < 115;
+    final punchThreshold = shoulderWidth * 0.20;
 
-    if (leftPunch || rightPunch) {
-      _registerMove(leftPunch ? 'JAB' : 'CROSS', '¡Golpe detectado!');
-    } else if (handsTogether) {
-      _registerMove('GUARDIA', '¡Buena guardia!');
-    } else {
-      final hipCenterY = (leftHip.y + rightHip.y) / 2;
-      final shoulderCenterY = (leftShoulder.y + rightShoulder.y) / 2;
-      if (hipCenterY > shoulderCenterY + 175) {
-        _registerMove('ESQUIVA', '¡Buena esquiva!');
+    String? move;
+
+    if (leftDx.abs() > punchThreshold &&
+        leftDx.sign != 0) {
+      move = 'JAB';
+    } else if (rightDx.abs() > punchThreshold &&
+        rightDx.sign != 0) {
+      move = 'CROSS';
+    } else if (leftDy < -punchThreshold ||
+        rightDy < -punchThreshold) {
+      move = 'UPPERCUT';
+    } else if (nose != null &&
+        leftWrist.y < nose.y &&
+        rightWrist.y < nose.y &&
+        (leftWrist.x - rightWrist.x).abs() <
+            shoulderWidth * 0.65) {
+      move = 'GUARDIA';
+    } else if (leftHip != null &&
+        rightHip != null &&
+        leftKnee != null &&
+        rightKnee != null &&
+        leftAnkle != null &&
+        rightAnkle != null &&
+        ((leftKnee.y - leftHip.y) > 15 ||
+            (rightKnee.y - rightHip.y) > 15)) {
+      move = 'AGACHAMIENTO';
+    }
+
+    if (move != null &&
+        now.difference(_lastMoveTime).inMilliseconds >
+            650) {
+      _lastMoveTime = now;
+      _lastMove = move;
+
+      if (move == 'JAB' ||
+          move == 'CROSS' ||
+          move == 'UPPERCUT') {
+        _levelHits++;
+        _score += 10;
+        _combo++;
+
+        if (_combo > 1) {
+          _score += _combo * 2;
+        }
+
+        if (_levelHits >= _targetHits) {
+          _completeLevel();
+        }
+      } else {
+        _combo = 0;
+      }
+
+      if (mounted) {
+        setState(() {});
       }
     }
+
+    _previousLeftWristX = leftWrist.x;
+    _previousRightWristX = rightWrist.x;
+    _previousLeftWristY = leftWrist.y;
+    _previousRightWristY = rightWrist.y;
   }
 
-  double _distance(Offset a, Offset b) {
-    return math.sqrt(math.pow(a.dx - b.dx, 2) + math.pow(a.dy - b.dy, 2));
-  }
+  Future<void> _beginCountdown() async {
+    await _say(
+      'Posición correcta. ¿Estás listo? '
+      'Mantené la guardia.',
+    );
 
-  void _registerMove(String move, String message) {
-    if (_lastMove == move) return;
-    _lastMoveAt = DateTime.now();
+    for (var i = 3; i >= 1; i--) {
+      if (!mounted || _paused) return;
+
+      setState(() {
+        _countdown = i;
+        _status = 'Comenzamos en $i';
+      });
+
+      await _say('$i');
+
+      await Future.delayed(
+        const Duration(milliseconds: 650),
+      );
+    }
+
+    if (!mounted) return;
+
     setState(() {
-      _lastMove = move;
-      _score += 10;
-      _combo++;
-      _coachText = message;
+      _countdown = 0;
+      _running = true;
+      _starting = false;
+      _status =
+          '¡A boxear! Completá $_targetHits golpes';
     });
-    _speak(message);
+
+    await _say(
+      '¡Vamos! Nivel $_level. '
+      'Completá $_targetHits golpes.',
+    );
   }
 
-  Future<void> _speak(String text) async {
+  Future<void> _completeLevel() async {
+    if (!_running) return;
+
+    _running = false;
+    _starting = false;
+
+    _level++;
+    _levelHits = 0;
+    _targetHits = 8 + (_level - 1) * 3;
+    _combo = 0;
+
+    if (mounted) {
+      setState(() {
+        _status =
+            '¡Nivel superado! Preparando el nivel $_level';
+      });
+    }
+
+    await _say(
+      '¡Excelente! Nivel superado. '
+      'Nivel $_level. Preparado.',
+    );
+
+    await Future.delayed(
+      const Duration(seconds: 2),
+    );
+
+    if (!mounted || _paused) return;
+
+    _starting = true;
+    await _beginCountdown();
+  }
+
+  Future<void> _say(String text) async {
     try {
-      await _tts?.stop();
-      await _tts?.speak(text);
+      await _tts.stop();
+      await _tts.speak(text);
     } catch (_) {}
   }
 
-  void _startTraining() {
-    if (!_cameraReady || _pose == null) {
-      _speak('Primero colócate frente a la cámara');
-      setState(() => _coachText = 'Necesito detectar tu cuerpo antes de comenzar');
-      return;
-    }
+  void _selectMode(GameMode mode) {
     setState(() {
-      _training = true;
+      _mode = mode;
+      _level = 1;
       _score = 0;
       _combo = 0;
-      _round = 1;
-      _lastMove = '';
-      _coachText = '¡Vamos! JAB, CROSS, GUARDIA y ESQUIVA';
+      _levelHits = 0;
+      _targetHits = 8;
+      _running = false;
+      _starting = false;
+      _paused = false;
+      _status = 'Preparando cámara';
     });
-    _speak('Comienza el entrenamiento. Jab, cross, guardia y esquiva.');
+
+    if (!_cameraReady) {
+      _openCamera();
+    } else {
+      _say(
+        'Modo seleccionado. Mostrá tu cuerpo completo '
+        'y prepará la guardia.',
+      );
+
+      setState(() {
+        _status =
+            'Mostrá el cuerpo completo y prepará la guardia';
+      });
+    }
   }
 
-  void _stopTraining() {
+  void _togglePause() {
     setState(() {
-      _training = false;
-      _coachText = 'Entrenamiento pausado';
+      _paused = !_paused;
+
+      if (_paused) {
+        _running = false;
+        _starting = false;
+        _status = 'Entrenamiento pausado';
+      } else {
+        _status =
+            'Volvé a colocarte frente a la cámara';
+      }
     });
-    _speak('Entrenamiento pausado');
+
+    _say(
+      _paused
+          ? 'Pausa.'
+          : 'Cuando estés listo, retomamos.',
+    );
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
+  void didChangeAppLifecycleState(
+    AppLifecycleState state,
+  ) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      _camera?.stopImageStream().catchError((_) {});
       _camera?.dispose();
       _camera = null;
       _cameraReady = false;
-    } else if (state == AppLifecycleState.resumed) {
-      _initCamera();
     }
   }
 
@@ -339,274 +590,333 @@ class _BoxeoLibreHomeState extends State<BoxeoLibreHome>
     WidgetsBinding.instance.removeObserver(this);
     _camera?.dispose();
     _poseDetector?.close();
-    _tts?.stop();
+    _tts.stop();
     super.dispose();
-  }  @override
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(child: _buildCameraView()),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: PoseOverlayPainter(
-                    pose: _pose,
-                    imageSize: _processedImageSize,
-                    rotation: _imageRotation,
-                    mirrorX: _mirrorSkeleton,
-                    showSkeleton: _showSkeleton,
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: _buildTopPanel(),
-            ),
-            Positioned(
-              bottom: 18,
-              left: 14,
-              right: 14,
-              child: _buildBottomPanel(),
-            ),
-          ],
-        ),
+        child: _cameraReady
+            ? _buildTraining()
+            : _buildMenu(),
       ),
     );
   }
 
-  Widget _buildCameraView() {
-    if (!_cameraReady || _camera == null) {
-      return Container(
-        color: const Color(0xFF101512),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(color: Color(0xFF35E66B)),
-              const SizedBox(height: 16),
-              Text(_status),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final previewSize = _camera!.value.previewSize;
-    if (previewSize == null) return CameraPreview(_camera!);
-
-    return ClipRect(
-      child: SizedBox.expand(
-        child: FittedBox(
-          fit: BoxFit.cover,
-          child: SizedBox(
-            width: previewSize.height,
-            height: previewSize.width,
-            child: CameraPreview(_camera!),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopPanel() {
-    return Row(
-      children: [
-        Expanded(
-          child: _glassPanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'BOXEO LIBRE 5.0 INFINIT',
-                  style: TextStyle(
-                    color: Color(0xFF35E66B),
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.1,
-                    fontSize: 16,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(_status, style: const TextStyle(fontSize: 12)),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        _glassPanel(
-          child: Column(
-            children: [
-              const Text('PUNTOS', style: TextStyle(fontSize: 10)),
-              Text(
-                '$_score',
-                style: const TextStyle(
-                  color: Color(0xFF35E66B),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 24,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBottomPanel() {
-    return _glassPanel(
+  Widget _buildMenu() {
+    return Padding(
+      padding: const EdgeInsets.all(20),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _coachText,
+          const Spacer(),
+
+          const Icon(
+            Icons.sports_mma,
+            size: 82,
+            color: Color(0xFF39E879),
+          ),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            'BOXEO LIBRE',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2,
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _training ? _stopTraining : _startTraining,
-                  icon: Icon(_training ? Icons.pause : Icons.sports_mma),
-                  label: Text(_training ? 'PAUSAR' : 'COMENZAR'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF35E66B),
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Mostrar u ocultar esqueleto',
-                onPressed: () => setState(() => _showSkeleton = !_showSkeleton),
-                icon: Icon(
-                  _showSkeleton ? Icons.visibility : Icons.visibility_off,
-                  color: const Color(0xFF35E66B),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Invertir alineación horizontal',
-                onPressed: () => setState(() => _mirrorSkeleton = !_mirrorSkeleton),
-                icon: const Icon(Icons.flip, color: Color(0xFF35E66B)),
-              ),
-            ],
+
+          const Text(
+            '6.0 • ENTRENÁ. MEJORÁ. SUPERATE.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Color(0xFF9CA3AF),
+              letterSpacing: 1,
+            ),
           ),
-          const SizedBox(height: 3),
-          Text(
-            'Ronda $_round  •  Combo $_combo  •  Movimiento: ${_lastMove.isEmpty ? '—' : _lastMove}',
-            style: const TextStyle(fontSize: 11, color: Colors.white70),
+
+          const SizedBox(height: 32),
+
+          _modeCard(
+            'BOXEO LIBRE',
+            'Entrenamiento dinámico y combos',
+            Icons.bolt,
+            GameMode.libre,
           ),
+
+          _modeCard(
+            'ENTRENAMIENTO TÉCNICO',
+            'Practicá golpes y guardia',
+            Icons.sports,
+            GameMode.tecnica,
+          ),
+
+          _modeCard(
+            'MODO HISTORIA',
+            'Superá desafíos por niveles',
+            Icons.emoji_events,
+            GameMode.historia,
+          ),
+
+          const Spacer(),
+
+          const Text(
+            'Creado por Juan Rodrigo Retamozo',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70),
+          ),
+
+          const Text(
+            'Con asistencia técnica y creativa de ChatGPT',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white38,
+              fontSize: 12,
+            ),
+          ),
+
+          const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget _glassPanel({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.72),
-        border: Border.all(
-          color: const Color(0xFF35E66B).withOpacity(0.55),
-        ),
+  Widget _modeCard(
+    String title,
+    String subtitle,
+    IconData icon,
+    GameMode mode,
+  ) {
+    return Card(
+      color: const Color(0xFF111A14),
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(
+          color: Color(0xFF245B38),
+        ),
       ),
-      child: child,
+      child: ListTile(
+        leading: Icon(
+          icon,
+          color: const Color(0xFF39E879),
+          size: 32,
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        subtitle: Text(subtitle),
+        trailing: const Icon(
+          Icons.arrow_forward_ios,
+          size: 16,
+        ),
+        onTap: () => _selectMode(mode),
+      ),
     );
   }
-}
 
-class PoseOverlayPainter extends CustomPainter {
-  PoseOverlayPainter({
-    required this.pose,
-    required this.imageSize,
-    required this.rotation,
-    required this.mirrorX,
-    required this.showSkeleton,
-  });
+  Widget _buildTraining() {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CameraPreview(_camera!),
+        ),
 
-  final Pose? pose;
-  final Size? imageSize;
-  final InputImageRotation rotation;
-  final bool mirrorX;
-  final bool showSkeleton;
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.68),
+                    Colors.transparent,
+                    Colors.black.withOpacity(0.78),
+                  ],
+                  stops: const [0, 0.42, 1],
+                ),
+              ),
+            ),
+          ),
+        ),
 
-  static const List<List<PoseLandmarkType>> _bones = [
-    [PoseLandmarkType.leftShoulder, PoseLandmarkType.rightShoulder],
-    [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftElbow],
-    [PoseLandmarkType.leftElbow, PoseLandmarkType.leftWrist],
-    [PoseLandmarkType.rightShoulder, PoseLandmarkType.rightElbow],
-    [PoseLandmarkType.rightElbow, PoseLandmarkType.rightWrist],
-    [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftHip],
-    [PoseLandmarkType.rightShoulder, PoseLandmarkType.rightHip],
-    [PoseLandmarkType.leftHip, PoseLandmarkType.rightHip],
-    [PoseLandmarkType.leftHip, PoseLandmarkType.leftKnee],
-    [PoseLandmarkType.leftKnee, PoseLandmarkType.leftAnkle],
-    [PoseLandmarkType.rightHip, PoseLandmarkType.rightKnee],
-    [PoseLandmarkType.rightKnee, PoseLandmarkType.rightAnkle],
-  ];
+        Positioned(
+          top: 14,
+          left: 14,
+          right: 14,
+          child: Row(
+            children: [
+              _stat('NIVEL', '$_level'),
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!showSkeleton || pose == null || imageSize == null) return;
+              const SizedBox(width: 8),
 
-    final imageW = imageSize!.width;
-    final imageH = imageSize!.height;
-    final rotated = rotation == InputImageRotation.rotation90deg ||
-        rotation == InputImageRotation.rotation270deg;
-    final sourceW = rotated ? imageH : imageW;
-    final sourceH = rotated ? imageW : imageH;
+              _stat('PUNTOS', '$_score'),
 
-    // BoxFit.cover: misma escala y recorte que la vista de cámara.
-    final scale = math.max(size.width / sourceW, size.height / sourceH);
-    final offsetX = (size.width - sourceW * scale) / 2;
-    final offsetY = (size.height - sourceH * scale) / 2;
+              const SizedBox(width: 8),
 
-    Offset mapPoint(PoseLandmark landmark) {
-      double x = landmark.x;
-      double y = landmark.y;
+              _stat('COMBO', '$_combo'),
 
-      final px = x * scale + offsetX;
-      final py = y * scale + offsetY;
-      return Offset(mirrorX ? size.width - px : px, py);
-    }
+              const Spacer(),
 
-    final linePaint = Paint()
-      ..color = const Color(0xFF35E66B)
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
+              IconButton.filled(
+                onPressed: _togglePause,
+                icon: Icon(
+                  _paused
+                      ? Icons.play_arrow
+                      : Icons.pause,
+                ),
+                style: IconButton.styleFrom(
+                  backgroundColor:
+                      const Color(0xFF39E879),
+                  foregroundColor: Colors.black,
+                ),
+              ),
+            ],
+          ),
+        ),
 
-    final pointPaint = Paint()
-      ..color = const Color(0xFFFFD54F)
-      ..style = PaintingStyle.fill;
+        Positioned(
+          left: 18,
+          right: 18,
+          bottom: 28,
+          child: Column(
+            children: [
+              Text(
+                _status,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black,
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
 
-    for (final bone in _bones) {
-      final first = pose!.landmarks[bone[0]];
-      final second = pose!.landmarks[bone[1]];
-      if (first == null || second == null) continue;
-      if (first.likelihood < 0.35 || second.likelihood < 0.35) continue;
-      canvas.drawLine(mapPoint(first), mapPoint(second), linePaint);
-    }
+              const SizedBox(height: 10),
 
-    for (final landmark in pose!.landmarks.values) {
-      if (landmark.likelihood < 0.35) continue;
-      canvas.drawCircle(mapPoint(landmark), 5, pointPaint);
-    }
+              Text(
+                'MOVIMIENTO: $_lastMove',
+                style: const TextStyle(
+                  color: Color(0xFF39E879),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              LinearProgressIndicator(
+                value: (_levelHits / _targetHits)
+                    .clamp(0.0, 1.0),
+                minHeight: 8,
+                backgroundColor: Colors.white24,
+                color: const Color(0xFF39E879),
+                borderRadius: BorderRadius.circular(20),
+              ),
+
+              const SizedBox(height: 6),
+
+              Text(
+                '$_levelHits / $_targetHits golpes',
+                style: const TextStyle(
+                  color: Colors.white70,
+                ),
+              ),
+
+              TextButton.icon(
+                onPressed: () async {
+                  await _camera?.stopImageStream();
+                  await _camera?.dispose();
+
+                  _camera = null;
+
+                  setState(() {
+                    _cameraReady = false;
+                    _running = false;
+                    _starting = false;
+                  });
+                },
+                icon: const Icon(Icons.home),
+                label: const Text('Volver al menú'),
+              ),
+            ],
+          ),
+        ),
+
+        if (_countdown > 0)
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(32),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(0xDD07110A),
+                border: Border.fromBorderSide(
+                  BorderSide(
+                    color: Color(0xFF39E879),
+                    width: 3,
+                  ),
+                ),
+              ),
+              child: Text(
+                '$_countdown',
+                style: const TextStyle(
+                  fontSize: 72,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF39E879),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant PoseOverlayPainter oldDelegate) {
-    return oldDelegate.pose != pose ||
-        oldDelegate.imageSize != imageSize ||
-        oldDelegate.rotation != rotation ||
-        oldDelegate.mirrorX != mirrorX ||
-        oldDelegate.showSkeleton != showSkeleton;
+  Widget _stat(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 9,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFF39E879)
+              .withOpacity(0.65),
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white70,
+            ),
+          ),
+
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF39E879),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
