@@ -516,10 +516,10 @@ class _CombatePageState extends State<CombatePage> {
 
     golpes++;
 
-    final daño = 8 + math.Random().nextInt(7);
+    final danio = 8 + math.Random().nextInt(7);
     setState(() {
-      vidaRival = math.max(0, vidaRival - daño);
-      puntos += daño;
+      vidaRival = math.max(0, vidaRival - danio);
+      puntos += danio;
       mensaje = golpes % 2 == 0 ? '¡COMBINACIÓN!' : '¡GOLPE CERTERO!';
     });
 
