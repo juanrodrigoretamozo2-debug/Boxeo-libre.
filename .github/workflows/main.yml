@@ -1,5 +1,5 @@
 
-name: Compilar Boxeo Libre APK
+name: Compilar Boxeo Libre 3D Deluxe APK
 
 on:
   workflow_dispatch:
@@ -7,6 +7,9 @@ on:
     branches:
       - main
       - principal
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -16,57 +19,97 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Instalar Java
+      - name: Instalar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Instalar Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Instalar Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.44.0'
           channel: stable
 
-      - name: Crear estructura Android
+      - name: Generar estructura Android
         run: flutter create --project-name=boxeo_libre --platforms=android .
 
-      - name: Configurar Android SDK 35
+      - name: Instalar Android SDK 36
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Configurar Android SDK 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
           p = Path("android/app/build.gradle")
+          if not p.exists():
+              p = Path("android/app/build.gradle.kts")
+
+          if not p.exists():
+              raise SystemExit("No se encontro el archivo Gradle de Android")
+
           s = p.read_text()
 
           s = s.replace(
               "compileSdkVersion flutter.compileSdkVersion",
-              "compileSdkVersion 35"
+              "compileSdkVersion 36"
           )
+
           s = s.replace(
               "compileSdk = flutter.compileSdkVersion",
-              "compileSdk = 35"
+              "compileSdk = 36"
           )
 
-          if "compileSdkVersion 35" not in s and "compileSdk = 35" not in s:
-              raise SystemExit("No se pudo configurar Android SDK 35")
-
           p.write_text(s)
-          print("Android SDK 35 configurado correctamente")
+          print("Configuracion Android revisada")
           PY
 
-      - name: Habilitar permiso de camara
+      - name: Agregar permisos de camara e internet
         run: |
-          sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA"/>' android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
 
-      - name: Preparar proyecto
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+
+          permissions = [
+              '    <uses-permission android:name="android.permission.CAMERA" />',
+              '    <uses-permission android:name="android.permission.INTERNET" />'
+          ]
+
+          for permission in permissions:
+              if permission not in s:
+                  s = s.replace("<application", permission + "\n    <application", 1)
+
+          if '<uses-feature android:name="android.hardware.camera"' not in s:
+              s = s.replace(
+                  "<application",
+                  '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application',
+                  1
+              )
+
+          p.write_text(s)
+          print("Permisos de camara e internet agregados")
+          PY
+
+      - name: Descargar dependencias Flutter
         run: flutter pub get
 
-      - name: Compilar APK
+      - name: Verificar codigo Dart
+        run: flutter analyze
+
+      - name: Compilar APK Release
         run: flutter build apk --release
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Boxeo-Libre-APK
+          name: Boxeo-Libre-3D-Deluxe-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
