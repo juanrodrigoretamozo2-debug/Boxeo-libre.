@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -32,13 +33,7 @@ class BoxeoLibreApp extends StatelessWidget {
   }
 }
 
-enum Estado {
-  espera,
-  calibrando,
-  guardia,
-  entrenando,
-  pausa,
-}
+enum Estado { espera, calibrando, guardia, entrenando, pausa }
 
 class BoxeoHome extends StatefulWidget {
   const BoxeoHome({super.key});
@@ -53,8 +48,8 @@ class _BoxeoHomeState extends State<BoxeoHome> {
   final FlutterTts tts = FlutterTts();
 
   Estado estado = Estado.espera;
-
   Pose? poseAnterior;
+
   bool procesando = false;
   bool camaraLista = false;
   bool cuerpoVisible = false;
@@ -68,7 +63,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
   int segundos = 0;
 
   String ultimoMovimiento = 'Esperando posición de guardia';
-  String modo = 'Libre';
 
   double calibracionX = 0;
   double calibracionY = 0;
@@ -122,7 +116,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
       });
 
       await camera!.startImageStream(procesarImagen);
-
     } catch (e) {
       debugPrint('Error cámara: $e');
 
@@ -180,8 +173,7 @@ class _BoxeoHomeState extends State<BoxeoHome> {
     final width = image.width;
     final height = image.height;
 
-    final ySize = width * height;
-    final out = Uint8List(ySize + width * height ~/ 2);
+    final out = Uint8List(width * height + width * height ~/ 2);
 
     final yPlane = image.planes[0];
     int index = 0;
@@ -234,8 +226,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
     final hombroD = punto(pose, PoseLandmarkType.rightShoulder);
     final munecaI = punto(pose, PoseLandmarkType.leftWrist);
     final munecaD = punto(pose, PoseLandmarkType.rightWrist);
-    final codoI = punto(pose, PoseLandmarkType.leftElbow);
-    final codoD = punto(pose, PoseLandmarkType.rightElbow);
     final nariz = punto(pose, PoseLandmarkType.nose);
     final caderaI = punto(pose, PoseLandmarkType.leftHip);
     final caderaD = punto(pose, PoseLandmarkType.rightHip);
@@ -258,17 +248,20 @@ class _BoxeoHomeState extends State<BoxeoHome> {
       return;
     }
 
-    final hombroCentroX = (hombroI!.x + hombroD!.x) / 2;
-    final hombroCentroY = (hombroI.y + hombroD.y) / 2;
+    if (nariz == null || nariz.likelihood <= 0.45) {
+      guardiaDetectada = false;
+      if (mounted) setState(() {});
+      return;
+    }
 
-    calibracionX = hombroCentroX;
-    calibracionY = hombroCentroY;
+    calibracionX = (hombroI!.x + hombroD!.x) / 2;
+    calibracionY = (hombroI.y + hombroD.y) / 2;
 
     escalaCuerpo = distancia(hombroI, hombroD);
 
     final guardiaI =
         munecaI!.y < hombroI.y + escalaCuerpo * 0.65 &&
-        munecaI.y > nariz!.y - escalaCuerpo * 1.1;
+        munecaI.y > nariz.y - escalaCuerpo * 1.1;
 
     final guardiaD =
         munecaD!.y < hombroD.y + escalaCuerpo * 0.65 &&
@@ -288,8 +281,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
         munecaD,
         hombroI,
         hombroD,
-        codoI,
-        codoD,
         rodillaI,
         rodillaD,
         tobilloI,
@@ -335,8 +326,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
     PoseLandmark munecaD,
     PoseLandmark hombroI,
     PoseLandmark hombroD,
-    PoseLandmark? codoI,
-    PoseLandmark? codoD,
     PoseLandmark? rodillaI,
     PoseLandmark? rodillaD,
     PoseLandmark? tobilloI,
@@ -460,6 +449,7 @@ class _BoxeoHomeState extends State<BoxeoHome> {
       saltos = 0;
       nivel = 1;
       segundos = 0;
+      poseAnterior = null;
       ultimoMovimiento = 'Adoptá la posición de guardia';
     });
   }
@@ -494,11 +484,9 @@ class _BoxeoHomeState extends State<BoxeoHome> {
                 ),
               ),
             ),
-
             const Positioned.fill(
               child: GimnasioPainterWidget(),
             ),
-
             if (camaraLista && camera != null)
               Positioned.fill(
                 child: Opacity(
@@ -506,7 +494,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
                   child: CameraPreview(camera!),
                 ),
               ),
-
             Positioned.fill(
               child: CustomPaint(
                 painter: CuerpoPainter(
@@ -518,7 +505,6 @@ class _BoxeoHomeState extends State<BoxeoHome> {
                 ),
               ),
             ),
-
             Column(
               children: [
                 cabecera(),
@@ -540,11 +526,7 @@ class _BoxeoHomeState extends State<BoxeoHome> {
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          const Icon(
-            Icons.sports_mma,
-            color: Colors.orange,
-            size: 32,
-          ),
+          const Icon(Icons.sports_mma, color: Colors.orange, size: 32),
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
@@ -824,7 +806,6 @@ class GimnasioPainter extends CustomPainter {
       perspectiva,
     );
 
-    // Soga visual del gimnasio.
     final soga = Paint()
       ..color = Colors.white.withOpacity(0.7)
       ..strokeWidth = 2;
